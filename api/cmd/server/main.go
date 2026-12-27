@@ -38,8 +38,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Fail-fast: valida manifest do Vite e compila todos os templates antes de subir.
-	renderer, err := web.NewRenderer(staticFS)
+	// Fail-fast: valida manifest do Vite, slugs de municípios e compila todos os templates antes de subir.
+	renderer, err := web.NewRendererWithBaseURL(staticFS, cfg.PublicBaseURL)
 	if err != nil {
 		slog.Error("Falha na inicialização SSR", "error", err)
 		os.Exit(1)

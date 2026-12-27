@@ -1,0 +1,10 @@
+{{ define "content" }}
+<div class="page-main">
+  <section class="page-header">
+    <p class="meta-line" id="cidade-meta-linha">Município de Santa Catarina</p>
+    <h1>{{ if .City }}{{ .City.Name }}{{ else }}Município{{ end }}</h1>
+    <p class="lead" id="cidade-subtitulo">Resumo climático semanal, série diária e alertas do município.</p>
+  </section>
+  <div id="cidade-detalhe-root" class="section"></div>
+</div>
+{{ end }}

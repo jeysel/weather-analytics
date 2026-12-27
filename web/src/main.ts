@@ -5,14 +5,34 @@ import "tom-select/dist/css/tom-select.css";
 import "./tokens.css";
 import "./style.css";
 
+import { initFooterHealth } from "./footer";
 import { initNavSubmenu, initNavbarToggle } from "./nav";
 import { initThemeToggle } from "./theme";
+import { slugifyCity } from "./format";
 
 initThemeToggle();
 initNavbarToggle();
 initNavSubmenu();
+initFooterHealth();
 
 const page = document.body.dataset.page;
+
+if (page === "404") {
+  const input = document.getElementById("busca-404") as HTMLInputElement | null;
+  if (input !== null) {
+    const go = () => {
+      const slug = slugifyCity(input.value);
+      if (slug !== "") window.location.href = `/cidades/${slug}`;
+    };
+    input.addEventListener("change", go);
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        go();
+      }
+    });
+  }
+}
 
 const LOADERS: Record<string, () => Promise<void>> = {
   home: () => import("./pages/home").then((m) => m.initHome()),

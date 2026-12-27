@@ -25,7 +25,7 @@ func testStaticFS() fstest.MapFS {
 			Data: []byte(`body{}`),
 		},
 		"sc-municipios.geojson": &fstest.MapFile{
-			Data: []byte(`{"type":"FeatureCollection","features":[]}`),
+			Data: []byte(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Florianópolis"}},{"type":"Feature","properties":{"name":"Herval d'Oeste"}}]}`),
 		},
 	}
 }
@@ -230,9 +230,10 @@ func TestFontPreloadResolvedFromManifest(t *testing.T) {
 				}
 			}`),
 		},
-		"assets/main-abc123.js":                       &fstest.MapFile{Data: []byte(`console.log(1);`)},
-		"assets/main-abc123.css":                      &fstest.MapFile{Data: []byte(`body{}`)},
-		"assets/archivo-latin-wdth-normal-777.woff2":  &fstest.MapFile{Data: []byte(`woff2`)},
+		"assets/main-abc123.js":                      &fstest.MapFile{Data: []byte(`console.log(1);`)},
+		"assets/main-abc123.css":                     &fstest.MapFile{Data: []byte(`body{}`)},
+		"assets/archivo-latin-wdth-normal-777.woff2": &fstest.MapFile{Data: []byte(`woff2`)},
+		"sc-municipios.geojson":                      &fstest.MapFile{Data: []byte(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Florianópolis"}}]}`)},
 	}
 
 	assets, err := LoadMainEntry(fsWithFont)
@@ -258,5 +259,73 @@ func TestFontPreloadResolvedFromManifest(t *testing.T) {
 	}
 	if strings.Contains(body, "latin-ext") {
 		t.Fatalf("não deve pré-carregar subset latin-ext no HTML")
+	}
+}
+
+func TestCidadeSlugRouteAnd404(t *testing.T) {
+	h := newTestRouter(t)
+
+	recOK := httptest.NewRecorder()
+	h.ServeHTTP(recOK, httptest.NewRequest(http.MethodGet, "/cidades/herval-d-oeste", nil))
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("esperado 200 para /cidades/herval-d-oeste, obtido %d", recOK.Code)
+	}
+	body := recOK.Body.String()
+	if !strings.Contains(body, "Herval d&#39;Oeste") && !strings.Contains(body, "Herval d'Oeste") {
+		t.Fatalf("título da página não contém nome do município")
+	}
+	if !strings.Contains(body, `https://weather.jeysel.dev/cidades/herval-d-oeste`) {
+		t.Fatalf("canonical do município ausente")
+	}
+
+	rec404 := httptest.NewRecorder()
+	h.ServeHTTP(rec404, httptest.NewRequest(http.MethodGet, "/cidades/cidade-inexistente", nil))
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("esperado 404 para slug desconhecido, obtido %d", rec404.Code)
+	}
+}
+
+func TestCustom404Page(t *testing.T) {
+	h := newTestRouter(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/rota-que-nao-existe", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("esperado status 404 real, obtido %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "Página não encontrada") || !strings.Contains(body, `id="busca-404"`) || !strings.Contains(body, `href="/"`) {
+		t.Fatalf("página 404 deve conter busca de município e link para Home")
+	}
+}
+
+func TestSEOEndpointsAndMetaTags(t *testing.T) {
+	h := newTestRouter(t)
+
+	recHome := httptest.NewRecorder()
+	h.ServeHTTP(recHome, httptest.NewRequest(http.MethodGet, "/", nil))
+	homeHTML := recHome.Body.String()
+	for _, want := range []string{
+		`lang="pt-BR"`,
+		`rel="canonical" href="https://weather.jeysel.dev/"`,
+		`property="og:image" content="https://weather.jeysel.dev/static/api/og-image.png"`,
+		`href="/static/api/favicon.svg"`,
+		`CC BY 4.0`,
+		`licença MIT`,
+	} {
+		if !strings.Contains(homeHTML, want) {
+			t.Errorf("Home HTML sem %q", want)
+		}
+	}
+
+	recMap := httptest.NewRecorder()
+	h.ServeHTTP(recMap, httptest.NewRequest(http.MethodGet, "/sitemap.xml", nil))
+	if recMap.Code != http.StatusOK || !strings.Contains(recMap.Body.String(), "https://weather.jeysel.dev/cidades/florianopolis") {
+		t.Fatalf("sitemap.xml inválido: %d %s", recMap.Code, recMap.Body.String())
+	}
+
+	recRob := httptest.NewRecorder()
+	h.ServeHTTP(recRob, httptest.NewRequest(http.MethodGet, "/robots.txt", nil))
+	if recRob.Code != http.StatusOK || !strings.Contains(recRob.Body.String(), "Sitemap: https://weather.jeysel.dev/sitemap.xml") {
+		t.Fatalf("robots.txt inválido: %d %s", recRob.Code, recRob.Body.String())
 	}
 }

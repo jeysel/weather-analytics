@@ -2,19 +2,21 @@ package web
 
 import "sort"
 
-// Page define uma rota de página SSR e seu item de menu (fonte única — spec 006/017).
+// Page define uma rota de página SSR, seus metadados SEO e seu item de menu (fonte única — specs 006/017/043).
 type Page struct {
 	Path         string
 	Template     string
 	PageID       string
+	Title        string
+	Description  string
 	MenuLabel    string
-	MenuIcon     string
 	MenuPosition int
-	MenuGroup    string // vazio = item de topo; preenchido = submenu (ex.: "Relatórios")
+	MenuGroup    string // vazio = item de topo; preenchido = submenu ("Relatórios")
+	ShowInNav    bool
+	Highlight    bool
 }
 
-// MenuItem representa um item na barra de navegação: página de topo (Children vazio)
-// ou submenu (IsGroup == true com Children ordenados).
+// MenuItem representa um item na barra de navegação.
 type MenuItem struct {
 	IsGroup      bool
 	Label        string
@@ -23,90 +25,131 @@ type MenuItem struct {
 	MenuPosition int
 }
 
-// Pages é a estrutura central de páginas do dashboard.
+// Pages é a estrutura central de páginas públicas do Weather Analytics.
 var Pages = []Page{
 	{
 		Path:         "/",
 		Template:     "home.html",
 		PageID:       "home",
+		Title:        "Weather Analytics — Clima em Santa Catarina",
+		Description:  "Panorama climático semanal dos 295 municípios de Santa Catarina comparado aos anos anteriores.",
 		MenuLabel:    "Início",
-		MenuIcon:     "sun-cloud",
 		MenuPosition: 0,
+		ShowInNav:    false, // O logotipo leva à Home
 	},
 	{
 		Path:         "/temperatura",
 		Template:     "temperatura.html",
 		PageID:       "temperatura",
+		Title:        "Temperatura em Santa Catarina — Weather Analytics",
+		Description:  "Mapa de temperaturas, recordes de 30 dias, rankings municipais, tendência por macrorregião e relação com altitude.",
 		MenuLabel:    "Temperatura",
-		MenuIcon:     "thermometer",
 		MenuPosition: 1,
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/precipitacao",
 		Template:     "precipitacao.html",
 		PageID:       "precipitacao",
-		MenuLabel:    "Precipitação",
-		MenuIcon:     "cloud-rain",
+		Title:        "Chuva em Santa Catarina — Weather Analytics",
+		Description:  "Mapa de chuva acumulada, recordes de 30 dias, ranking municipal, intensidade e evolução por macrorregião.",
+		MenuLabel:    "Chuva",
 		MenuPosition: 2,
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/alertas",
 		Template:     "alertas.html",
 		PageID:       "alertas",
+		Title:        "Alertas climáticos — Weather Analytics",
+		Description:  "Eventos climáticos extremos e desvios da média nos municípios de Santa Catarina.",
 		MenuLabel:    "Alertas",
-		MenuIcon:     "alert-triangle",
 		MenuPosition: 3,
-	},
-	{
-		Path:         "/horario",
-		Template:     "horario.html",
-		PageID:       "horario",
-		MenuLabel:    "Horário",
-		MenuIcon:     "clock",
-		MenuPosition: 4,
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/cidades",
 		Template:     "cidades.html",
 		PageID:       "cidades",
-		MenuLabel:    "Cidades",
-		MenuIcon:     "building",
+		Title:        "Municípios de Santa Catarina — Weather Analytics",
+		Description:  "Busque qualquer um dos 295 municípios catarinenses no mapa ou na lista alfabética.",
+		MenuLabel:    "Municípios",
+		MenuPosition: 4,
+		ShowInNav:    true,
+	},
+	{
+		Path:         "/horario",
+		Template:     "horario.html",
+		PageID:       "horario",
+		Title:        "Padrão horário — Weather Analytics",
+		Description:  "Série horária em hora local de temperatura, umidade, vento e chuva nos municípios de Santa Catarina.",
+		MenuLabel:    "Horário",
 		MenuPosition: 5,
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/comparativo",
 		Template:     "comparativo.html",
 		PageID:       "comparativo",
-		MenuLabel:    "Comparativo",
-		MenuIcon:     "git-compare",
+		Title:        "Comparar municípios — Weather Analytics",
+		Description:  "Compare até três municípios de Santa Catarina, veja quando choveu e compare um dia aos 30 dias anteriores.",
+		MenuLabel:    "Comparar",
 		MenuPosition: 6,
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/relatorio-cidade",
 		Template:     "relatorio-cidade.html",
 		PageID:       "relatorio-cidade",
-		MenuLabel:    "Relatório por Cidade",
-		MenuIcon:     "file-text",
+		Title:        "Relatório por município — Weather Analytics",
+		Description:  "Relatório diário por município com subtotais, total geral e exportação em CSV.",
+		MenuLabel:    "Por município",
 		MenuPosition: 7,
 		MenuGroup:    "Relatórios",
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/relatorio-mensal",
 		Template:     "relatorio-mensal.html",
 		PageID:       "relatorio-mensal",
-		MenuLabel:    "Consolidado Mensal",
-		MenuIcon:     "calendar",
+		Title:        "Consolidado mensal — Weather Analytics",
+		Description:  "Consolidado mensal por município com indicador de cobertura de dias e exportação em CSV.",
+		MenuLabel:    "Consolidado mensal",
 		MenuPosition: 8,
 		MenuGroup:    "Relatórios",
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/relatorio-macrorregiao",
 		Template:     "relatorio-macrorregiao.html",
 		PageID:       "relatorio-macrorregiao",
-		MenuLabel:    "Por Macrorregião",
-		MenuIcon:     "map",
+		Title:        "Relatório por macrorregião — Weather Analytics",
+		Description:  "Panorama agregado das oito macrorregiões de Santa Catarina com chuva média por município.",
+		MenuLabel:    "Por macrorregião",
 		MenuPosition: 9,
 		MenuGroup:    "Relatórios",
+		ShowInNav:    true,
+	},
+	{
+		Path:         "/como-foi-feito",
+		Template:     "como-foi-feito.html",
+		PageID:       "como-foi-feito",
+		Title:        "Como foi feito — Weather Analytics",
+		Description:  "Arquitetura, processo orientado por especificações (SDD), decisões de engenharia e limites conhecidos.",
+		MenuLabel:    "Como foi feito",
+		MenuPosition: 10,
+		ShowInNav:    true,
+		Highlight:    true,
+	},
+	{
+		Path:         "/metodologia",
+		Template:     "metodologia.html",
+		PageID:       "metodologia",
+		Title:        "Metodologia — Weather Analytics",
+		Description:  "Definições, fórmulas, fonte Open-Meteo, dia fechado, limites de alerta e médias sazonais.",
+		MenuLabel:    "Metodologia",
+		MenuPosition: 11,
+		ShowInNav:    false,
 	},
 }
 
@@ -128,10 +171,14 @@ var ConsolidatedReportRedirects = map[string]string{
 	"/relatorio-horario":         "/horario",
 }
 
-// BuildMenu achata Pages na árvore de navegação ordenada por MenuPosition (spec 017).
+// BuildMenu monta a árvore de navegação ordenada por MenuPosition apenas com páginas visíveis no menu.
 func BuildMenu(pages []Page) []MenuItem {
-	sorted := make([]Page, len(pages))
-	copy(sorted, pages)
+	sorted := make([]Page, 0, len(pages))
+	for _, p := range pages {
+		if p.ShowInNav {
+			sorted = append(sorted, p)
+		}
+	}
 	sort.Slice(sorted, func(i, j int) bool {
 		return sorted[i].MenuPosition < sorted[j].MenuPosition
 	})
