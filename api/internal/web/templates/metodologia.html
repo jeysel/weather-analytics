@@ -88,10 +88,28 @@
             <td>Manchetes comparativas só disparam quando todos os anos comparados são superados por ≥ 2&nbsp;°C (temperatura) ou dobro/metade da chuva típica. Sempre indica "desde o primeiro ano comparado".</td>
           </tr>
           <tr>
-            <td><strong>Cobertura mensal e do histórico</strong></td>
-            <td>No consolidado mensal, <code>dias_com_dado / dias_no_periodo</code> (o mês corrente conta até o dia fechado). No rodapé, proporção de linhas diárias presentes sobre o esperado entre a primeira data e o dia fechado.</td>
+            <td><strong>Diferença entre pico e média</strong></td>
+            <td><strong>Pico</strong> é o maior ou menor valor registrado em um único dia do período (sempre acompanhado da data; em caso de empate, exibe-se a data mais recente). <strong>Média</strong> é a média aritmética das estimativas diárias do período (rotulada explicitamente como "Média das máximas" ou "Média das mínimas"). Para chuva, "maior chuva em um dia" refere-se à soma do dia de calendário, e não a uma janela móvel de 24 horas.</td>
+            <td>Município × período ou estado (recordes desde a primeira data disponível).</td>
+            <td>Valores de modelo meteorológico, não registros oficiais de estação. Lacunas na série podem esconder um extremo ocorrido num dia sem dado.</td>
+          </tr>
+          <tr>
+            <td><strong>O mês até agora</strong></td>
+            <td>Consolida do dia 1º ao dia fechado a média das máximas e a chuva acumulada do município, comparando apenas com o mesmo intervalo de dias nos anos anteriores (mínimo de 3 anos com ≥ 90% dos dias). No dia 1º, quando ainda não há dia fechado no mês corrente, exibe o mês anterior completo informando o período.</td>
+            <td>Município × mês corrente (ou mês anterior no dia 1º).</td>
+            <td>Sem 3 anos válidos no histórico do município, o típico retorna nulo e a tela informa "sem histórico para comparar".</td>
+          </tr>
+          <tr>
+            <td><strong>Dias sem chuva</strong></td>
+            <td>Número de dias consecutivos com <code>precipitation_mm &lt; 1,0&nbsp;mm</code> contados do dia fechado para trás. Se a contagem encontrar um dia sem dado no histórico, ela para imediatamente e marca <code>minimo: true</code>, exibindo "ao menos N dias".</td>
+            <td>Município (estado atual até o dia fechado).</td>
+            <td>Depende da continuidade da série diária; lacunas impedem afirmar o total exato além da última data contínua.</td>
+          </tr>
+          <tr>
+            <td><strong>Cobertura mensal e meses incompletos</strong></td>
+            <td>No consolidado mensal, <code>dias_com_dado / dias_no_periodo</code> (o mês corrente conta até o dia fechado). Meses com menos de 90% dos dias com dado aparecem com padrão visual de incompleto e <strong>sem comparação</strong> com o típico. O mês corrente é comparado apenas pelo mesmo intervalo de dias.</td>
             <td>Município × mês e histórico completo do estado.</td>
-            <td>Meses sem dado não são exibidos como 0,0&nbsp;mm de chuva; lacunas aparecem destacadas na coluna de cobertura.</td>
+            <td>Meses sem dado não são exibidos como 0,0&nbsp;mm de chuva; lacunas aparecem destacadas na coluna de cobertura e no rodapé.</td>
           </tr>
         </tbody>
       </table>
@@ -178,9 +196,9 @@
         <thead>
           <tr>
             <th>Estação</th>
-            <th class="col-num">Máxima média (°C)</th>
+            <th class="col-num">Média das máximas (°C)</th>
             <th class="col-num">Média (°C)</th>
-            <th class="col-num">Mínima média (°C)</th>
+            <th class="col-num">Média das mínimas (°C)</th>
             <th class="col-num">Amplitude média (°C)</th>
             <th class="col-num">Chuva média/dia (mm)</th>
           </tr>

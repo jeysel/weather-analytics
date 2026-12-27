@@ -4,7 +4,9 @@
 [ ] Nova feature  [x] Melhoria  [ ] Bug fix  [x] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [x] com pendências
+
+Implementada na branch `feat/novo-frontend-publico`. Pendente apenas conferência em staging com dados reais do BigQuery (credencial de leitura não presente no ambiente local).
 
 ## Resumo
 Organizar o site por pergunta do visitante, reduzindo de 10 páginas de dados para 5 (Início, Mapa, Municípios, Comparar e Alertas) mais Como foi feito no menu (6 itens, sem submenu) e Metodologia no rodapé, preservando todos os endpoints da API (marcando como `deprecated` os que ficam sem tela) e redirecionando rotas antigas com `308` sem cadeia.

@@ -49,8 +49,8 @@ ficam fora deste repositório por segurança.
                             ▼
              ┌──────────────────────────────────────────┐
              │   Serving API Go 1.26 (api/ + web/)      │
-             │   12 páginas + /cidades/{slug} (ECharts) │
-             │   + 34 endpoints /api/v1 (Chi + Huma)    │
+             │   5 pág. de dados + 2 inst. + /cidades/* │
+             │   + 38 endpoints /api/v1 (Chi + Huma)    │
              └──────────────────────────────────────────┘
 ```
 
@@ -59,7 +59,7 @@ ficam fora deste repositório por segurança.
 - `open_meteo_daily` não possui expiração para preservar a janela móvel de 30 dias calendário (`order by unix_date(date) range between 29 preceding and current row`) em `int_weather__daily_enriched`.
 - `open_meteo_hourly` expira em ~450 dias; o histórico consolidado permanece em `mart_climate__hourly_facts`.
 - `mart_climate__alerts` é `materialized='table'` (reconstruída a partir de `mart_climate__daily_facts`), com granularidade de **1 linha por `(location_id, date, alert_type)`** via `UNNEST`, particionada por mês e clusterizada por `severity`, `alert_type` e `mesoregion`.
-- `mart_climate__mesoregion_daily` (spec 028) e `mart_climate__seasonal` (spec 029) são `table`, reconstruídas de `mart_climate__daily_facts` a cada carga. Atendem aos gráficos por macrorregião e ao resumo sazonal da Home sem varrer a tabela diária.
+- `mart_climate__mesoregion_daily` (spec 028) e `mart_climate__seasonal` (spec 029) são `table`, reconstruídas de `mart_climate__daily_facts` a cada carga. `mart_climate__seasonal` alimenta a tabela de sazonalidade em `/metodologia`. Após a simplificação de telas (ADR-005), `mart_climate__mesoregion_daily` permanece ativo para compatibilidade dos endpoints marcados como `deprecated`, com a decisão de manter ou arquivar registrada na spec 028 (D2).
 - O histórico de `mart_climate__daily_facts` começa em 2021-01-01. O resumo sazonal usa dados só a partir de 2024, porque é limitado por `dim_datas`; a mudança desse período está em avaliação na [spec 034](../specs/034-avaliacao-periodo-sazonal/spec.md).
 
 ### `intermediate` é dataset físico no BigQuery
@@ -97,7 +97,7 @@ Rodado 1×/dia via `pipeline/run_pipeline.sh` (com `dbt-bigquery==1.9.1` / `dbt-
 
 ### Enriquecimento geográfico (`seeds.locations` e malha IBGE)
 - `dbt/seeds/locations.csv` contém os 295 municípios de SC com `altitude_m` real (obtida via Open-Meteo Elevation API) e macrorregião (crosswalk FECAM/SAS).
-- `web/public/sc-municipios.geojson` armazena a malha simplificada do IBGE (120 KB), reconciliada 295/295 com `locations.csv` e servida estaticamente em `/static/api/sc-municipios.geojson` (carregada sob demanda na página `/temperatura`, fora do bundle JS principal).
+- `web/public/sc-municipios.geojson` armazena a malha simplificada do IBGE (120 KB), reconciliada 295/295 com `locations.csv` e servida estaticamente em `/static/api/sc-municipios.geojson` (carregada sob demanda nas páginas `/`, `/mapa` e `/cidades`, fora do bundle JS principal).
 
 ## Credenciais GCP — privilégio mínimo
 
@@ -112,7 +112,7 @@ Rodado 1×/dia via `pipeline/run_pipeline.sh` (com `dbt-bigquery==1.9.1` / `dbt-
   - Client BigQuery: singleton lazy thread-safe (`sync.Mutex`) com `MaxBytesBilled` explícito.
   - Listas de referência (`/api/v1/ref/mesorregioes`, `/api/v1/ref/cidades`, `/api/v1/horario/cidades`, `/api/v1/cidades/lista`): cache em memória protegido por `sync.RWMutex`.
   - `MaxDate()` / `MinDate()`: cache em memória thread-safe com TTL configurável (`BIGQUERY_META_TTL_SECONDS`, padrão `300s`).
-  - `/api/v1/home/resumo`: cache em memória indexado pela data-âncora com coalescing de consultas simultâneas.
+  - `/api/v1/home/resumo`, `/api/v1/cidades/resumo`, `/api/v1/precipitacao/dias-sem-chuva`, `/api/v1/extremos/municipios` e `/api/v1/extremos/recordes`: cache em memória indexado pela data-âncora (dia fechado), com coalescing em `/home/resumo`.
   - Demais queries analíticas: sem cache de aplicação, aproveitando o cache server-side de 24h do BigQuery para SQL parametrizado idêntico.
 - **Saúde:** `/health` não depende do BigQuery e é usado pelas probes de liveness e readiness. `/ready` executa `SELECT 1` no BigQuery, com cache de 60 s (sucesso) ou 15 s (falha), e serve só para diagnóstico (spec 032).
 - **Rotas, slugs e SEO:** fonte única do menu em `Pages` (`api/internal/web/pages.go`). Os 295 slugs de `/cidades/{slug}` são montados na inicialização a partir de `web/public/sc-municipios.geojson` embarcado, sem depender do BigQuery. URLs antigas respondem `308`; rotas ou slugs desconhecidos respondem `404` com página própria. O servidor expõe `/sitemap.xml`, `/robots.txt` e meta tags Open Graph usando `PUBLIC_BASE_URL` (padrão `https://weather.jeysel.dev`).
@@ -138,6 +138,7 @@ Rodado 1×/dia via `pipeline/run_pipeline.sh` (com `dbt-bigquery==1.9.1` / `dbt-
 - [`docs/adr/002-consolidacao-dashboard-e-melhorias-dataviz.md`](../adr/002-consolidacao-dashboard-e-melhorias-dataviz.md)
 - [`docs/adr/003-migracao-ingestao-e-api-para-go.md`](../adr/003-migracao-ingestao-e-api-para-go.md)
 - [`docs/adr/004-sistema-visual-editorial-e-troca-m3.md`](../adr/004-sistema-visual-editorial-e-troca-m3.md)
+- [`docs/adr/005-simplificacao-para-5-paginas-de-dados.md`](../adr/005-simplificacao-para-5-paginas-de-dados.md)
 
 ## Conferência em produção (qualquer agente ou script)
 

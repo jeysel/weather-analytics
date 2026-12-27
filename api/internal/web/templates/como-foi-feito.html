@@ -69,7 +69,7 @@
       <div class="arch-step">
         <p class="arch-step-kicker">4. API</p>
         <h3>Go + Huma (OpenAPI 3.1)</h3>
-        <p>Imagem <code>Dockerfile</code> (<code>distroless</code>) com 34 endpoints tipados, <code>MaxBytesBilled</code>, cache em memória com TTL e recorte de dia fechado.</p>
+        <p>Imagem <code>Dockerfile</code> (<code>distroless</code>) com 38 endpoints tipados (10 marcados como <code>deprecated</code>), <code>MaxBytesBilled</code>, cache em memória por dia fechado e recorte de dia fechado.</p>
       </div>
       <div class="arch-arrow" aria-hidden="true">→</div>
       <div class="arch-step">
@@ -83,28 +83,28 @@
   <section class="section-block">
     <h2>Uma spec do requisito à tela</h2>
     <p class="prose">
-      Exemplo real do ciclo completo: a <strong>Spec 028</strong> propôs um mart pré-agregado por macrorregião e dia
-      (8 linhas por dia em vez de 295, sem partição por ser tabela pequena) para simplificar a consulta dos gráficos regionais.
-      A medição dos bytes faturados antes e depois continua registrada como pendência na própria spec.
+      Exemplo real do ciclo completo: a <strong>Spec 029</strong> propôs um mart pré-agregado com uma linha por estação
+      do ano (até 4 linhas) para evitar que o resumo sazonal varresse a tabela diária inteira a cada chamada, guardando
+      no próprio mart a primeira data, a última data e a contagem de dias usados.
     </p>
     <ol class="trace-steps">
       <li>
         <strong>Requisito:</strong>
-        <a href="https://github.com/jeysel/weather-analytics/tree/main/docs/specs/028-mart-mesorregiao-dia" target="_blank" rel="noopener noreferrer">Spec 028 (mart por macrorregião e dia)</a>
-        define a granularidade (<code>date</code> e <code>mesoregion</code>), a materialização como tabela sem partição e a preservação do contrato da API.
+        <a href="https://github.com/jeysel/weather-analytics/tree/main/docs/specs/029-mart-sazonal" target="_blank" rel="noopener noreferrer">Spec 029 (mart sazonal)</a>
+        define a materialização de <code>mart_climate__seasonal</code> com uma linha por estação, os cinco indicadores médios, o período efetivo (<code>first_date</code>, <code>last_date</code>, <code>days_count</code>) e os testes dbt de unicidade e valores aceitos.
       </li>
       <li>
         <strong>Modelo dbt:</strong>
-        <code>mart_climate__mesoregion_daily</code> materializa as médias diárias sem arredondamento e as contagens de valores não nulos por macrorregião.
+        <code>dbt/models/marts/mart_climate__seasonal.sql</code> materializa a tabela a partir de <code>mart_climate__daily_facts</code> e <code>dim_datas</code>, validada em <code>dbt/models/marts/schema/mart_climate.yml</code>.
       </li>
       <li>
         <strong>Endpoint Go:</strong>
-        <a href="/docs" target="_blank" rel="noopener noreferrer"><code>GET /api/v1/temperatura/tendencia-mesorregiao</code></a>
-        (além de <code>/temperatura/anomalia</code> e <code>/precipitacao/heatmap-mesorregiao</code>) consulta o novo mart mantendo a mesma estrutura JSON.
+        <a href="/docs" target="_blank" rel="noopener noreferrer"><code>GET /api/v1/temperatura/sazonal</code></a>
+        (em <code>api/internal/handlers/temperatura.go</code>) lê apenas <code>mart_climate__seasonal</code> e devolve Verão, Outono, Inverno e Primavera nessa ordem, com o período realmente usado.
       </li>
       <li>
         <strong>Tela pública:</strong>
-        O resumo sazonal na página <a href="/metodologia">Metodologia</a> consome o endpoint diretamente.
+        A tabela de sazonalidade em <a href="/metodologia">Metodologia</a> (<code>web/src/pages/metodologia.ts</code>) consome o endpoint diretamente e exibe o intervalo de datas retornado pela API.
       </li>
     </ol>
   </section>
@@ -112,8 +112,8 @@
   <section class="section-block">
     <h2>Qualidade e testes</h2>
     <ul class="editorial-list">
-      <li><strong>Backend Go (<code>go test -v -race ./...</code>):</strong> testes unitários e de regressão em <code>api/</code> e <code>ingest/</code> para dia fechado, janela exata de N dias, hora local sem deslocamento, tradução de todos os tipos de alerta contra <code>mart_climate.yml</code>, cobertura mensal, regras da manchete da Home, slugs únicos dos 295 municípios e contrato OpenAPI.</li>
-      <li><strong>Frontend TypeScript (<code>npm test</code> e <code>tsc</code>):</strong> verificação estrita de tipos e testes unitários com <code>node --test</code> para formatação pt-BR, exportação CSV com BOM e sincronização de filtros na URL.</li>
+      <li><strong>Backend Go (<code>go test -count=1 -race ./...</code>):</strong> testes unitários e de regressão em <code>api/</code> e <code>ingest/</code> para dia fechado, janela exata de N dias, hora local sem deslocamento, tradução de todos os tipos de alerta contra <code>mart_climate.yml</code>, cobertura mensal, dias sem chuva, extremos e recordes, regras da manchete da Home, slugs únicos dos 295 municípios, redirecionamentos 308 sem cadeia e contrato OpenAPI.</li>
+      <li><strong>Frontend TypeScript (<code>npm test</code> e <code>tsc</code>):</strong> verificação estrita de tipos e testes unitários com <code>node --test</code> para formatação pt-BR, exportação CSV com BOM, sincronização de filtros na URL e classes equilibradas do mapa.</li>
       <li><strong>Transformação dbt:</strong> testes genéricos (<code>not_null</code>, <code>unique</code>, <code>accepted_values</code>, <code>accepted_range</code>) e singulares em <code>dbt/tests/</code>, além de <code>dbt source freshness</code>.</li>
       <li><strong>Operação:</strong> duas imagens multi-stage sem credenciais embutidas; a imagem da API executa em <code>distroless</code> com <code>--read-only</code> e verificação de saúde em <code>/health</code>.</li>
     </ul>
@@ -137,6 +137,10 @@
       <li>
         <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/004-sistema-visual-editorial-e-troca-m3.md" target="_blank" rel="noopener noreferrer">ADR 004: Sistema visual editorial e substituição do Material 3</a>:
         adoção de paleta própria de alto contraste, tipografia Archivo variável local e componentes sem framework.
+      </li>
+      <li>
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/005-simplificacao-para-5-paginas-de-dados.md" target="_blank" rel="noopener noreferrer">ADR 005: Simplificação do frontend público para 5 páginas de dados</a>:
+        reorganização por pergunta do visitante, redução de 10 para 5 páginas de dados com redirects 308 diretos e teto de 3 gráficos por tela ou aba.
       </li>
     </ul>
   </section>
