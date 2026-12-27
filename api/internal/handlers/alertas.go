@@ -229,6 +229,7 @@ func (s *Service) registerAlertas(api huma.API) {
 		Path:        "/api/v1/alertas/municipios",
 		Summary:     "Municípios com mais alertas no período",
 		Tags:        []string{"alertas"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *alertasInput) (*struct{ Body AlertasMunicipiosResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableAlerts)
 		if err != nil {

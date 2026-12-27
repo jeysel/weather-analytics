@@ -157,6 +157,7 @@ func (s *Service) registerHorario(api huma.API) {
 		Path:        "/api/v1/horario/padrao-24h",
 		Summary:     "Perfil médio das 24 horas do dia",
 		Tags:        []string{"horario"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *horarioQueryInput) (*struct{ Body Padrao24hResponse }, error) {
 		if err := s.requireHourlyCity(ctx, in.City); err != nil {
 			return nil, err

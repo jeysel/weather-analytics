@@ -233,6 +233,7 @@ func (s *Service) registerComparativo(api huma.API) {
 		Path:        "/api/v1/comparativo/chuva-heatmap",
 		Summary:     "Mapa de calor de chuva diária por município numa mesorregião",
 		Tags:        []string{"comparativo"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *chuvaHeatmapInput) (*struct{ Body ChuvaHeatmapResponse }, error) {
 		if err := s.requireMeso(ctx, in.Meso); err != nil {
 			return nil, err
@@ -317,6 +318,7 @@ func (s *Service) registerComparativo(api huma.API) {
 		Path:        "/api/v1/comparativo/dia-vs-historico",
 		Summary:     "Perfil horário do dia selecionado versus média dos 30 dias anteriores",
 		Tags:        []string{"comparativo"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *diaVsHistoricoInput) (*struct{ Body DiaVsHistoricoResponse }, error) {
 		if err := s.requireCidade(ctx, in.City); err != nil {
 			return nil, err

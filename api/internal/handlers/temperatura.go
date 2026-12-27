@@ -128,6 +128,7 @@ func (s *Service) registerTemperatura(api huma.API) {
 		Path:        "/api/v1/temperatura/rankings",
 		Summary:     "Top 10 municípios mais quentes e mais frios",
 		Tags:        []string{"temperatura"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *mesoDaysInput) (*struct{ Body TempRankingsResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {
@@ -199,6 +200,7 @@ func (s *Service) registerTemperatura(api huma.API) {
 		Path:        "/api/v1/temperatura/tendencia-mesorregiao",
 		Summary:     "Tendência diária de temperatura média por mesorregião",
 		Tags:        []string{"temperatura"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *mesoDaysInput) (*struct{ Body TendenciaResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {
@@ -242,6 +244,7 @@ func (s *Service) registerTemperatura(api huma.API) {
 		Path:        "/api/v1/temperatura/anomalia",
 		Summary:     "Heatmap de anomalia térmica por dia e mesorregião",
 		Tags:        []string{"temperatura"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *daysOnly90Input) (*struct{ Body AnomaliaResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {

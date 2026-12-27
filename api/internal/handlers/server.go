@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	APIVersion         = "1.1.0"
+	APIVersion         = "1.2.0"
 	rainDayThresholdMM = 1.0
 
 	tableDaily     = "mart_climate__daily_facts"
@@ -59,6 +59,11 @@ type Service struct {
 	homeCacheKey string
 	homeCacheVal *HomeResumoResponse
 	homeInFlight *homeFlight
+
+	cidadeResumoCache anchorCache[CidadeResumoResponse]
+	diasSemChuvaCache anchorCache[DiasSemChuvaResponse]
+	extremosMunCache  anchorCache[ExtremosMunicipiosResponse]
+	extremosRecCache  anchorCache[ExtremosRecordesResponse]
 }
 
 // NewService instancia o serviço de handlers.
@@ -75,6 +80,8 @@ func (s *Service) RegisterAll(api huma.API) {
 	s.registerAlertas(api)
 	s.registerHorario(api)
 	s.registerCidades(api)
+	s.registerCidadesResumoEDiasSemChuva(api)
+	s.registerExtremos(api)
 	s.registerComparativo(api)
 	s.registerRelatorioCidade(api)
 	s.registerRelatorioMensal(api)

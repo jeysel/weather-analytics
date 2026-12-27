@@ -16,16 +16,22 @@ import (
 )
 
 type MesRow struct {
-	YearMonth       string   `json:"year_month"`
-	CityName        string   `json:"city_name"`
-	TempMaxMedia    *float64 `json:"temp_max_media"`
-	TempMinMedia    *float64 `json:"temp_min_media"`
-	AmplitudeMedia  *float64 `json:"amplitude_media"`
-	PrecipAcumulada *float64 `json:"precip_acumulada"`
-	DiasChuva       int64    `json:"dias_chuva"`
-	VentoMaximo     *float64 `json:"vento_maximo"`
-	DiasComDado     int64    `json:"dias_com_dado"`
-	DiasNoPeriodo   int64    `json:"dias_no_periodo"`
+	YearMonth        string   `json:"year_month"`
+	CityName         string   `json:"city_name"`
+	TempMaxMedia     *float64 `json:"temp_max_media"`
+	TempMinMedia     *float64 `json:"temp_min_media"`
+	AmplitudeMedia   *float64 `json:"amplitude_media"`
+	PrecipAcumulada  *float64 `json:"precip_acumulada"`
+	DiasChuva        int64    `json:"dias_chuva"`
+	VentoMaximo      *float64 `json:"vento_maximo"`
+	DiasComDado      int64    `json:"dias_com_dado"`
+	DiasNoPeriodo    int64    `json:"dias_no_periodo"`
+	TempMaxAbs       *float64 `json:"temp_max_abs,omitempty"`
+	TempMaxAbsDate   *string  `json:"temp_max_abs_date,omitempty"`
+	TempMinAbs       *float64 `json:"temp_min_abs,omitempty"`
+	TempMinAbsDate   *string  `json:"temp_min_abs_date,omitempty"`
+	PrecipMaxDia     *float64 `json:"precip_max_dia,omitempty"`
+	PrecipMaxDiaDate *string  `json:"precip_max_dia_date,omitempty"`
 }
 
 type MensalAgg struct {
@@ -60,15 +66,21 @@ func (in *relatorioMensalInput) Resolve(ctx huma.Context) []error {
 }
 
 type mesBQRow struct {
-	YearMonth       string               `bigquery:"year_month"`
-	CityName        string               `bigquery:"city_name"`
-	TempMaxMedia    bigquery.NullFloat64 `bigquery:"temp_max_media"`
-	TempMinMedia    bigquery.NullFloat64 `bigquery:"temp_min_media"`
-	AmplitudeMedia  bigquery.NullFloat64 `bigquery:"amplitude_media"`
-	PrecipAcumulada bigquery.NullFloat64 `bigquery:"precip_acumulada"`
-	DiasChuva       int64                `bigquery:"dias_chuva"`
-	VentoMaximo     bigquery.NullFloat64 `bigquery:"vento_maximo"`
-	DiasComDado     int64                `bigquery:"dias_com_dado"`
+	YearMonth        string               `bigquery:"year_month"`
+	CityName         string               `bigquery:"city_name"`
+	TempMaxMedia     bigquery.NullFloat64 `bigquery:"temp_max_media"`
+	TempMinMedia     bigquery.NullFloat64 `bigquery:"temp_min_media"`
+	AmplitudeMedia   bigquery.NullFloat64 `bigquery:"amplitude_media"`
+	PrecipAcumulada  bigquery.NullFloat64 `bigquery:"precip_acumulada"`
+	DiasChuva        int64                `bigquery:"dias_chuva"`
+	VentoMaximo      bigquery.NullFloat64 `bigquery:"vento_maximo"`
+	DiasComDado      int64                `bigquery:"dias_com_dado"`
+	TempMaxAbs       bigquery.NullFloat64 `bigquery:"temp_max_abs"`
+	TempMaxAbsDate   bigquery.NullDate    `bigquery:"temp_max_abs_date"`
+	TempMinAbs       bigquery.NullFloat64 `bigquery:"temp_min_abs"`
+	TempMinAbsDate   bigquery.NullDate    `bigquery:"temp_min_abs_date"`
+	PrecipMaxDia     bigquery.NullFloat64 `bigquery:"precip_max_dia"`
+	PrecipMaxDiaDate bigquery.NullDate    `bigquery:"precip_max_dia_date"`
 }
 
 type mensalSubBQRow struct {
@@ -238,7 +250,13 @@ func (s *Service) registerRelatorioMensal(api huma.API) {
 
 		var mesesBQ []mesBQRow
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
-			SELECT year_month, city_name, COUNT(DISTINCT date) AS dias_com_dado, %s
+			SELECT year_month, city_name, COUNT(DISTINCT date) AS dias_com_dado, %s,
+			       ROUND(ARRAY_AGG(temp_max_c IGNORE NULLS ORDER BY temp_max_c DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1) AS temp_max_abs,
+			       ARRAY_AGG(IF(temp_max_c IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY temp_max_c DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)] AS temp_max_abs_date,
+			       ROUND(ARRAY_AGG(temp_min_c IGNORE NULLS ORDER BY temp_min_c ASC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1) AS temp_min_abs,
+			       ARRAY_AGG(IF(temp_min_c IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY temp_min_c ASC, date DESC LIMIT 1)[SAFE_OFFSET(0)] AS temp_min_abs_date,
+			       ROUND(ARRAY_AGG(precipitation_mm IGNORE NULLS ORDER BY precipitation_mm DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1) AS precip_max_dia,
+			       ARRAY_AGG(IF(precipitation_mm IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY precipitation_mm DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)] AS precip_max_dia_date
 			FROM %s
 			%s
 			GROUP BY year_month, city_name
@@ -270,16 +288,22 @@ func (s *Service) registerRelatorioMensal(api huma.API) {
 		meses := make([]MesRow, 0, len(mesesBQ))
 		for _, r := range mesesBQ {
 			meses = append(meses, MesRow{
-				YearMonth:       r.YearMonth,
-				CityName:        r.CityName,
-				TempMaxMedia:    bq.NullFloatPtr(r.TempMaxMedia),
-				TempMinMedia:    bq.NullFloatPtr(r.TempMinMedia),
-				AmplitudeMedia:  bq.NullFloatPtr(r.AmplitudeMedia),
-				PrecipAcumulada: bq.NullFloatPtr(r.PrecipAcumulada),
-				DiasChuva:       r.DiasChuva,
-				VentoMaximo:     bq.NullFloatPtr(r.VentoMaximo),
-				DiasComDado:     r.DiasComDado,
-				DiasNoPeriodo:   daysInMonthForPeriod(r.YearMonth, closedPtr),
+				YearMonth:        r.YearMonth,
+				CityName:         r.CityName,
+				TempMaxMedia:     bq.NullFloatPtr(r.TempMaxMedia),
+				TempMinMedia:     bq.NullFloatPtr(r.TempMinMedia),
+				AmplitudeMedia:   bq.NullFloatPtr(r.AmplitudeMedia),
+				PrecipAcumulada:  bq.NullFloatPtr(r.PrecipAcumulada),
+				DiasChuva:        r.DiasChuva,
+				VentoMaximo:      bq.NullFloatPtr(r.VentoMaximo),
+				DiasComDado:      r.DiasComDado,
+				DiasNoPeriodo:    daysInMonthForPeriod(r.YearMonth, closedPtr),
+				TempMaxAbs:       bq.NullFloatPtr(r.TempMaxAbs),
+				TempMaxAbsDate:   bq.NullDatePtr(r.TempMaxAbsDate),
+				TempMinAbs:       bq.NullFloatPtr(r.TempMinAbs),
+				TempMinAbsDate:   bq.NullDatePtr(r.TempMinAbsDate),
+				PrecipMaxDia:     bq.NullFloatPtr(r.PrecipMaxDia),
+				PrecipMaxDiaDate: bq.NullDatePtr(r.PrecipMaxDiaDate),
 			})
 		}
 

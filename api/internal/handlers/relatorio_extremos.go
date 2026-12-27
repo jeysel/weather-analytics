@@ -61,6 +61,7 @@ func (s *Service) registerRelatorioExtremos(api huma.API) {
 		Path:        "/api/v1/relatorio-extremos/dados",
 		Summary:     "6 recordes climáticos estaduais na janela",
 		Tags:        []string{"relatorio-extremos"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *relatorioExtremosInput) (*struct{ Body RelatorioExtremosResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {

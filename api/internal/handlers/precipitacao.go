@@ -118,6 +118,7 @@ func (s *Service) registerPrecipitacao(api huma.API) {
 		Path:        "/api/v1/precipitacao/intensidade",
 		Summary:     "Distribuição por classe de intensidade de precipitação",
 		Tags:        []string{"precipitacao"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *mesoDaysInput) (*struct{ Body IntensidadeResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {
@@ -161,6 +162,7 @@ func (s *Service) registerPrecipitacao(api huma.API) {
 		Path:        "/api/v1/precipitacao/heatmap-mesorregiao",
 		Summary:     "Precipitação média diária por mesorregião",
 		Tags:        []string{"precipitacao"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *daysOnly90Input) (*struct{ Body PrecipHeatmapResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {

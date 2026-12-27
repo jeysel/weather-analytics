@@ -48,6 +48,20 @@ type HomeEstadoResumo struct {
 	PrecipMedia  HomeMetricaEstado `json:"precip_media"`
 }
 
+type HomePicoItem struct {
+	Valor     *float64 `json:"valor"`
+	Municipio string   `json:"municipio"`
+	Slug      string   `json:"slug"`
+	Data      *string  `json:"data,omitempty"`
+}
+
+type HomePicosSemana struct {
+	Calor          *HomePicoItem `json:"calor,omitempty"`
+	Frio           *HomePicoItem `json:"frio,omitempty"`
+	ChuvaAcumulada *HomePicoItem `json:"chuva_acumulada,omitempty"`
+	ChuvaDia       *HomePicoItem `json:"chuva_dia,omitempty"`
+}
+
 type HomeMunicipioItem struct {
 	Nome             string   `json:"nome"`
 	Slug             string   `json:"slug"`
@@ -57,6 +71,10 @@ type HomeMunicipioItem struct {
 	DiferencaTempMax *float64 `json:"diferenca_temp_max"`
 	TempMaxUltimoDia *float64 `json:"temp_max_ultimo_dia"`
 	PrecipSemana     *float64 `json:"precip_semana"`
+	TempMaxAbs       *float64 `json:"temp_max_abs,omitempty"`
+	TempMaxAbsData   *string  `json:"temp_max_abs_data,omitempty"`
+	TempMinAbs       *float64 `json:"temp_min_abs,omitempty"`
+	TempMinAbsData   *string  `json:"temp_min_abs_data,omitempty"`
 }
 
 type HomeMacrorregiaoItem struct {
@@ -82,6 +100,7 @@ type HomeResumoResponse struct {
 	SubtituloSerie string                 `json:"subtitulo_serie"`
 	SubtituloMacro string                 `json:"subtitulo_macrorregioes"`
 	Estado         HomeEstadoResumo       `json:"estado"`
+	Picos          *HomePicosSemana       `json:"picos,omitempty"`
 	Municipios     []HomeMunicipioItem    `json:"municipios"`
 	Macrorregioes  []HomeMacrorregiaoItem `json:"macrorregioes"`
 	Serie          []HomeSerieItem        `json:"serie"`
@@ -102,6 +121,12 @@ type homeWeekBQRow struct {
 	TempMinAvg       bigquery.NullFloat64 `bigquery:"temp_min_avg"`
 	PrecipSum        bigquery.NullFloat64 `bigquery:"precip_sum"`
 	TempMaxUltimoDia bigquery.NullFloat64 `bigquery:"temp_max_ultimo_dia"`
+	TempMaxAbs       bigquery.NullFloat64 `bigquery:"temp_max_abs"`
+	TempMaxAbsData   bigquery.NullDate    `bigquery:"temp_max_abs_data"`
+	TempMinAbs       bigquery.NullFloat64 `bigquery:"temp_min_abs"`
+	TempMinAbsData   bigquery.NullDate    `bigquery:"temp_min_abs_data"`
+	PrecipMaxDia     bigquery.NullFloat64 `bigquery:"precip_max_dia"`
+	PrecipMaxDiaData bigquery.NullDate    `bigquery:"precip_max_dia_data"`
 }
 
 type homeSerieBQRow struct {
@@ -436,7 +461,13 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 		  AVG(f.temp_max_c) AS temp_max_avg,
 		  AVG(f.temp_min_c) AS temp_min_avg,
 		  SUM(f.precipitation_mm) AS precip_sum,
-		  MAX(IF(f.date = @max_date, f.temp_max_c, NULL)) AS temp_max_ultimo_dia
+		  MAX(IF(f.date = @max_date, f.temp_max_c, NULL)) AS temp_max_ultimo_dia,
+		  ROUND(ARRAY_AGG(f.temp_max_c IGNORE NULLS ORDER BY f.temp_max_c DESC, f.date DESC LIMIT 1)[SAFE_OFFSET(0)], 1) AS temp_max_abs,
+		  ARRAY_AGG(IF(f.temp_max_c IS NOT NULL, f.date, NULL) IGNORE NULLS ORDER BY f.temp_max_c DESC, f.date DESC LIMIT 1)[SAFE_OFFSET(0)] AS temp_max_abs_data,
+		  ROUND(ARRAY_AGG(f.temp_min_c IGNORE NULLS ORDER BY f.temp_min_c ASC, f.date DESC LIMIT 1)[SAFE_OFFSET(0)], 1) AS temp_min_abs,
+		  ARRAY_AGG(IF(f.temp_min_c IS NOT NULL, f.date, NULL) IGNORE NULLS ORDER BY f.temp_min_c ASC, f.date DESC LIMIT 1)[SAFE_OFFSET(0)] AS temp_min_abs_data,
+		  ROUND(ARRAY_AGG(f.precipitation_mm IGNORE NULLS ORDER BY f.precipitation_mm DESC, f.date DESC LIMIT 1)[SAFE_OFFSET(0)], 1) AS precip_max_dia,
+		  ARRAY_AGG(IF(f.precipitation_mm IS NOT NULL, f.date, NULL) IGNORE NULLS ORDER BY f.precipitation_mm DESC, f.date DESC LIMIT 1)[SAFE_OFFSET(0)] AS precip_max_dia_data
 		FROM target_dates t
 		JOIN %s f ON f.date = t.target_date
 		WHERE f.date <= @max_date
@@ -597,13 +628,15 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 		PrecipMedia:  HomeMetricaEstado{Atual: curPrecip, Tipico: tipPrecip, Diferenca: diffPtr(curPrecip, tipPrecip), DiferencaPct: precipPct},
 	}
 
-	// Lista de municípios da semana atual.
+	// Lista de municípios da semana atual + picos da semana (spec 044).
 	municipios := make([]HomeMunicipioItem, 0, len(byOffset[0]))
 	macroCur := make(map[string][]float64)
 	macroHist := make(map[string][]float64)
+	picos := &HomePicosSemana{}
 
 	for _, cur := range byOffset[0] {
 		macroName := cur.Mesoregion.StringVal
+		citySlug := slug.FromName(cur.CityName)
 		var curMaxCity, curLastDay, curPrecipCity *float64
 		if cur.TempMaxAvg.Valid {
 			v := round1(cur.TempMaxAvg.Float64)
@@ -616,6 +649,44 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 		if cur.PrecipSum.Valid {
 			v := round1(cur.PrecipSum.Float64)
 			curPrecipCity = &v
+			if picos.ChuvaAcumulada == nil || v > *picos.ChuvaAcumulada.Valor {
+				val := v
+				picos.ChuvaAcumulada = &HomePicoItem{Valor: &val, Municipio: cur.CityName, Slug: citySlug}
+			}
+		}
+
+		maxAbs := bq.NullFloatPtr(cur.TempMaxAbs)
+		maxAbsDate := bq.NullDatePtr(cur.TempMaxAbsData)
+		if maxAbs != nil {
+			val := round1(*maxAbs)
+			maxAbs = &val
+			if picos.Calor == nil || val > *picos.Calor.Valor ||
+				(val == *picos.Calor.Valor && maxAbsDate != nil && (picos.Calor.Data == nil || *maxAbsDate > *picos.Calor.Data)) {
+				v := val
+				picos.Calor = &HomePicoItem{Valor: &v, Municipio: cur.CityName, Slug: citySlug, Data: maxAbsDate}
+			}
+		}
+
+		minAbs := bq.NullFloatPtr(cur.TempMinAbs)
+		minAbsDate := bq.NullDatePtr(cur.TempMinAbsData)
+		if minAbs != nil {
+			val := round1(*minAbs)
+			minAbs = &val
+			if picos.Frio == nil || val < *picos.Frio.Valor ||
+				(val == *picos.Frio.Valor && minAbsDate != nil && (picos.Frio.Data == nil || *minAbsDate > *picos.Frio.Data)) {
+				v := val
+				picos.Frio = &HomePicoItem{Valor: &v, Municipio: cur.CityName, Slug: citySlug, Data: minAbsDate}
+			}
+		}
+
+		if cur.PrecipMaxDia.Valid && cur.PrecipMaxDia.Float64 > 0 {
+			val := round1(cur.PrecipMaxDia.Float64)
+			pDate := bq.NullDatePtr(cur.PrecipMaxDiaData)
+			if picos.ChuvaDia == nil || val > *picos.ChuvaDia.Valor ||
+				(val == *picos.ChuvaDia.Valor && pDate != nil && (picos.ChuvaDia.Data == nil || *pDate > *picos.ChuvaDia.Data)) {
+				v := val
+				picos.ChuvaDia = &HomePicoItem{Valor: &v, Municipio: cur.CityName, Slug: citySlug, Data: pDate}
+			}
 		}
 
 		var tipCity *float64
@@ -637,13 +708,17 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 
 		municipios = append(municipios, HomeMunicipioItem{
 			Nome:             cur.CityName,
-			Slug:             slug.FromName(cur.CityName),
+			Slug:             citySlug,
 			Macrorregiao:     macroName,
 			TempMaxMedia:     curMaxCity,
 			TempMaxTipica:    tipCity,
 			DiferencaTempMax: diffPtr(curMaxCity, tipCity),
 			TempMaxUltimoDia: curLastDay,
 			PrecipSemana:     curPrecipCity,
+			TempMaxAbs:       maxAbs,
+			TempMaxAbsData:   maxAbsDate,
+			TempMinAbs:       minAbs,
+			TempMinAbsData:   minAbsDate,
 		})
 	}
 	sort.Slice(municipios, func(i, j int) bool {
@@ -782,6 +857,7 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 		SubtituloSerie: subSerie,
 		SubtituloMacro: subMacro,
 		Estado:         estado,
+		Picos:          picos,
 		Municipios:     municipios,
 		Macrorregioes:  macros,
 		Serie:          serie,
