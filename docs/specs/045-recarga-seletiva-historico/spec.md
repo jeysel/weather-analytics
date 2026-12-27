@@ -4,7 +4,7 @@
 [x] Nova feature  [x] Melhoria  [ ] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [x] com pendências
 
 ## Resumo
 Tornar a ingestão (`ingest/`) e os modelos incrementais (`dbt/`) seguros para preencher lacunas históricas específicas por período e por município, preservando 100% do comportamento da carga diária padrão e nunca sobrescrevendo dias já consolidados.
@@ -55,7 +55,43 @@ O fluxo atual apresenta quatro riscos se usado para recarga seletiva:
 | Não recalcular dias pós-lacuna nesta entrega | Reprocessar 29 dias após cada lacuna | Evita sobrescrever dias consolidados sem aprovação explícita; quantidade de linhas afetadas é medida no roteiro e registrada como decisão pendente |
 
 ### Comparação de SQL compilado (sem vs. com `backfill_*`)
-> Será preenchida e validada na Fase 2 com a saída de `dbt compile` (sem ID de projeto).
+Validado offline com `dbt parse` (`dbt-core 1.12.8`, `dbt-bigquery 1.9.1`, `--network none`, `GCP_PROJECT_ID=<PROJETO>`):
+
+#### `mart_climate__daily_facts`
+- **Sem `backfill_*` (carga diária padrão — idêntico ao comportamento anterior):**
+  - `incremental_predicates`: `["DBT_INTERNAL_DEST.date >= date_sub(current_date(), interval 90 day)"]`
+  - Filtro incremental:
+    ```sql
+    with enriched as (
+        select * from `<PROJETO>.intermediate.int_weather__daily_enriched` as src
+        where date >= (
+            select date_sub(max(date), interval 35 day) from `<PROJETO>.marts.mart_climate__daily_facts`
+        )
+    )
+    ```
+  - Anomalias: `round(temp_avg_c - temp_avg_30d_c, 2)` e `round(precipitation_mm - precip_avg_30d_mm, 2)`.
+- **Com `--vars '{"backfill_start": "2026-04-17", "backfill_end": "2026-04-20"}'`:**
+  - `incremental_predicates`: `["DBT_INTERNAL_DEST.date BETWEEN DATE('2026-04-17') AND DATE('2026-04-20')"]`
+  - Filtro incremental (insere somente linhas ausentes, sem sobrescrever dias consolidados):
+    ```sql
+    with enriched as (
+        select * from `<PROJETO>.intermediate.int_weather__daily_enriched` as src
+        where src.date between date('2026-04-17') and date('2026-04-20')
+          and not exists (
+              select 1
+              from `<PROJETO>.marts.mart_climate__daily_facts` as dest
+              where dest.date between date('2026-04-17') and date('2026-04-20')
+                and dest.location_id = src.location_id
+                and dest.date = src.date
+          )
+    )
+    ```
+  - Anomalias: `case when temp_avg_30d_days >= 30 then round(temp_avg_c - temp_avg_30d_c, 2) else null end` (e equivalente para `precip_anomaly_mm`, `temp_avg_30d_c` e `precip_avg_30d_mm`).
+
+#### `mart_climate__hourly_facts`
+- **Sem `backfill_*`:** `incremental_predicates` em `30 day` e `where observed_at >= (select date_sub(max(observed_at), interval 4 day) from <PROJETO>.marts.mart_climate__hourly_facts)`.
+- **Com `backfill_*`:** `incremental_predicates` em `BETWEEN DATE('2026-04-17') AND DATE('2026-04-20')` e `where DATE(src.observed_at) between date('2026-04-17') and date('2026-04-20') and not exists (... dest.location_id = src.location_id and dest.observed_at = src.observed_at)`.
+- **Apenas `backfill_start` sem `backfill_end`:** falha de compilação (`exit 2`, `"Informe backfill_start e backfill_end juntos em --vars."`).
 
 ## Critérios de aceite
 - [ ] `go test -v -race ./...` em `ingest/` passa com testes de REQ-1 a REQ-8

@@ -1,0 +1,27 @@
+version: 2
+
+seeds:
+  - name: data_gap_exceptions
+    description: >
+      Registro público de lacunas históricas comprovadamente irrecuperáveis na
+      origem (spec 046). Os testes de completude ignoram apenas os intervalos
+      declarados aqui. Use '*' em location_id para exceção estadual.
+    config:
+      column_types:
+        location_id: string
+        gap_start: date
+        gap_end: date
+        reason: string
+    columns:
+      - name: location_id
+        description: "Identificador do município (ou '*' para todos os municípios)."
+        tests: [not_null]
+      - name: gap_start
+        description: "Data inicial da lacuna (inclusive, YYYY-MM-DD)."
+        tests: [not_null]
+      - name: gap_end
+        description: "Data final da lacuna (inclusive, YYYY-MM-DD)."
+        tests: [not_null]
+      - name: reason
+        description: "Motivo público e objetivo da indisponibilidade dos dados."
+        tests: [not_null]

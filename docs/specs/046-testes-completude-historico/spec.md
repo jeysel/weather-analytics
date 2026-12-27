@@ -4,7 +4,7 @@
 [x] Nova feature  [x] Melhoria  [ ] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [x] com pendências
 
 ## Resumo
 Ampliar a cobertura dos testes de qualidade do dbt para detectar qualquer dia faltante (início, meio ou fim da série) por município, permitir exceções documentadas em seed, validar a consistência de contagens entre `mart_climate__mesoregion_daily` e `mart_climate__daily_facts` (pendência da spec 028) e proteger a carga diária enquanto a recarga histórica não for concluída.

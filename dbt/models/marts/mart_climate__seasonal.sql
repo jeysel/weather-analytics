@@ -6,12 +6,12 @@
 }}
 
 /*
-  mart_climate__seasonal (spec 029)
-  ---------------------------------
+  mart_climate__seasonal (specs 029, 034)
+  ---------------------------------------
   Resumo climático histórico por estação do ano (Hemisfério Sul),
   calculado uma vez por carga do pipeline a partir de mart_climate__daily_facts
-  e dim_datas (até 4 linhas). Preserva o período atual de dim_datas até
-  decisão da spec 034.
+  e dim_datas (2021-01-01 em diante, até 4 linhas). Exige pelo menos 30 dias
+  distintos por estação para publicar a média sazonal.
 */
 
 SELECT
@@ -28,3 +28,4 @@ FROM {{ ref('mart_climate__daily_facts') }} f
 INNER JOIN {{ ref('dim_datas') }} d
     ON f.date = d.dt_data
 GROUP BY d.estacao
+HAVING COUNT(DISTINCT f.date) >= 30
