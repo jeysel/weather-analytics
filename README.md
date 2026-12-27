@@ -25,7 +25,7 @@ flowchart LR
     SEED --> HOURLY
     DAILY --> MESO[("marts<br/>mart_climate__mesoregion_daily<br/>table · 8 linhas/dia")]
     DAILY --> SEAS[("marts<br/>mart_climate__seasonal<br/>table · 4 estações")]
-    DIM[("marts<br/>dim_datas<br/>calendário 2024–2030")] --> SEAS
+    DIM[("marts<br/>dim_datas<br/>calendário 2021–2030")] --> SEAS
     DAILY --> ALERTS[("marts<br/>mart_climate__alerts<br/>multi-evento · part. mês")]
     DAILY --> WEB["Go 1.26 (Chi + Huma v2)<br/>+ html/template + Vite/ECharts"]
     MESO --> WEB
@@ -58,12 +58,12 @@ O núcleo do projeto vive em [`dbt/`](dbt/), seguindo a convenção `staging →
 | `mart_climate__alerts` | Mart | `table` | `(location_id, date, alert_type)` | Multi-evento via `UNNEST`, limiares via `vars`, partição mensal + cluster `(severity, alert_type, mesoregion)` |
 | `mart_climate__mesoregion_daily` | Mart | `table` | `(date, mesoregion)` | Pré-agregação diária das 8 macrorregiões (8 linhas/dia vs. 295), cluster `(date, mesoregion)` |
 | `mart_climate__seasonal` | Mart | `table` | `estacao` (4 linhas) | Resumo sazonal pré-calculado 1×/dia; elimina full scan na Home |
-| `dim_datas` | Mart | `table` | 1 linha por data (2024–2030) | Dimensão calendário em português + estações do Hemisfério Sul |
+| `dim_datas` | Mart | `table` | 1 linha por data (2021–2030) | Dimensão calendário em português + estações do Hemisfério Sul (spec 034) |
 
 ### Testes e Governança
 - **Execução em ordem de DAG (`dbt build`):** falhas em `staging` interrompem o pipeline antes de propagar dados inválidos aos `marts`.
 - **Testes genéricos:** unicidade e não-nulidade de `surrogate_key`, `accepted_values` em classes de precipitação/UV/alertas e `accepted_range` físico (temperaturas, umidade, chuva, vento, `daylight_hours`).
-- **Testes singulares (`dbt/tests/`):** integridade referencial de alertas (`test_alerts_have_valid_location`), consistência térmica (`test_temp_min_less_than_max`), detecção de lacunas (`test_no_date_gaps_per_location`), unicidade da chave composta (`test_unique_daily_facts_pk`) e frescor por município (`test_raw_data_freshness`).
+- **Testes singulares (`dbt/tests/`):** integridade referencial de alertas (`test_alerts_have_valid_location`), consistência térmica (`test_temp_min_less_than_max`), completude dos últimos 30 dias fechados (`test_no_date_gaps_per_location`, `error`) e da série completa desde 2021 (`test_no_date_gaps_full_history`, `warn` até conclusão da recarga, com seed de exceções `data_gap_exceptions`), consistência de contagens em `mart_climate__mesoregion_daily` (`test_mesoregion_daily_counts_match`), unicidade da chave composta (`test_unique_daily_facts_pk`) e frescor por município (`test_raw_data_freshness`).
 - **Freshness na fonte:** `dbt source freshness` monitora `_extracted_at` com SLA de alerta em 25h e erro em 49h.
 
 ---

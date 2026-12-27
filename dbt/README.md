@@ -82,7 +82,7 @@ O CI roda `dbt parse` em cada pull request que altera `dbt/`, sem credenciais
 | `mart_climate__alerts` | marts | `mart_climate__daily_facts` | `table` | município × dia × tipo de alerta |
 | `mart_climate__mesoregion_daily` | marts | `mart_climate__daily_facts` | `table` | macrorregião × dia |
 | `mart_climate__seasonal` | marts | `mart_climate__daily_facts`, `dim_datas` | `table` | estação do ano (até 4 linhas) |
-| `dim_datas` | marts | pacote `dbt_date` | `table` | dia (2024-01-01 a 2030-12-31) |
+| `dim_datas` | marts | pacote `dbt_date` | `table` | dia (2021-01-01 a 2030-12-31) |
 
 Partições, clusters e otimizações estão no
 [README principal](../README.md#modelagem-dbt--qualidade-de-dados).
@@ -96,6 +96,13 @@ Partições, clusters e otimizações estão no
 
 Mudanças em `seeds/locations.csv` **não** corrigem o histórico fora dessa janela. Para a coluna
 `mesoregion`, siga [`deploy/reconcile_mesoregion.sql`](../deploy/reconcile_mesoregion.sql).
+
+### Recarga seletiva (backfill)
+Os modelos `mart_climate__daily_facts` e `mart_climate__hourly_facts` aceitam
+`--vars '{"backfill_start": "YYYY-MM-DD", "backfill_end": "YYYY-MM-DD"}'` (spec 045), podando o
+destino no mesmo intervalo e inserindo **apenas linhas ausentes** sem sobrescrever dias
+consolidados. Sem essas variáveis, o SQL compilado é idêntico ao da carga diária padrão. O roteiro
+completo está em [`docs/runbooks/recarga-historico-2021-2026.md`](../docs/runbooks/recarga-historico-2021-2026.md).
 
 ### Colunas-chave
 
@@ -130,13 +137,15 @@ Definidos em `vars`, no [`dbt_project.yml`](dbt_project.yml). A severidade é ca
   aceitos em classes e tipos, e faixas físicas para temperatura, umidade, chuva, UV e horas de luz.
 - **Singulares**, em `tests/`:
 
-| Arquivo | O que verifica |
-|---|---|
-| `test_temp_min_less_than_max` | mínima nunca maior que a máxima |
-| `test_no_date_gaps_per_location` | nenhum dia faltando nos últimos 30 dias |
-| `test_unique_daily_facts_pk` | unicidade de `location_id` + `date` |
-| `test_alerts_have_valid_location` | todo alerta tem município no seed |
-| `test_raw_data_freshness` | todos os municípios com carga nas últimas 25 horas |
+| Arquivo | O que verifica | Severidade |
+|---|---|---|
+| `test_temp_min_less_than_max` | mínima nunca maior que a máxima | `error` |
+| `test_no_date_gaps_per_location` | todos os 295 municípios nos últimos 30 dias fechados (início, meio e fim), respeitando `data_gap_exceptions` (< 2 MiB) | `error` |
+| `test_no_date_gaps_full_history` | série completa desde `2021-01-01` para os 295 municípios, respeitando `data_gap_exceptions` (~15,5 MiB) | `warn` *(elevar para `error` após recarga)* |
+| `test_mesoregion_daily_counts_match` | igualdade de contagens entre `mart_climate__mesoregion_daily` e `mart_climate__daily_facts` (~31 MiB) | `error` |
+| `test_unique_daily_facts_pk` | unicidade de `location_id` + `date` | `error` |
+| `test_alerts_have_valid_location` | todo alerta tem município no seed | `error` |
+| `test_raw_data_freshness` | todos os municípios com carga nas últimas 25 horas | `error` |
 
 As linhas reprovadas ficam no dataset `dbt_test_failures` (`store_failures`).
 

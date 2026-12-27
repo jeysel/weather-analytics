@@ -60,7 +60,9 @@ ficam fora deste repositório por segurança.
 - `open_meteo_hourly` expira em ~450 dias; o histórico consolidado permanece em `mart_climate__hourly_facts`.
 - `mart_climate__alerts` é `materialized='table'` (reconstruída a partir de `mart_climate__daily_facts`), com granularidade de **1 linha por `(location_id, date, alert_type)`** via `UNNEST`, particionada por mês e clusterizada por `severity`, `alert_type` e `mesoregion`.
 - `mart_climate__mesoregion_daily` (spec 028) e `mart_climate__seasonal` (spec 029) são `table`, reconstruídas de `mart_climate__daily_facts` a cada carga. `mart_climate__seasonal` alimenta a tabela de sazonalidade em `/metodologia`. Após a simplificação de telas (ADR-005), `mart_climate__mesoregion_daily` permanece ativo para compatibilidade dos endpoints marcados como `deprecated`, com a decisão de manter ou arquivar registrada na spec 028 (D2).
-- O histórico de `mart_climate__daily_facts` começa em 2021-01-01. O resumo sazonal usa dados só a partir de 2024, porque é limitado por `dim_datas`; a mudança desse período está em avaliação na [spec 034](../specs/034-avaliacao-periodo-sazonal/spec.md).
+- O histórico de `mart_climate__daily_facts` começa em 2021-01-01. Com a resolução da [spec 034](../specs/034-avaliacao-periodo-sazonal/spec.md) (Opção B), `dim_datas` passa a cobrir `2021-01-01` a `2030-12-31` e `mart_climate__seasonal` exige ao menos 30 dias distintos por estação.
+- Recargas seletivas de histórico usam as flags `-locations`, `-start`/`-end`, `-dry-run`, `-chunk-days` e `-skip-existing` no `weather-ingest`, combinadas com `--vars '{backfill_start, backfill_end}'` nos marts incrementais (inserindo apenas linhas ausentes, sem sobrescrever dias consolidados — [spec 045](../specs/045-recarga-seletiva-historico/spec.md), roteiro em [`docs/runbooks/recarga-historico-2021-2026.md`](../runbooks/recarga-historico-2021-2026.md)).
+- Completude histórica verificada por `test_no_date_gaps_per_location` (30 dias, `error`) e `test_no_date_gaps_full_history` (série completa desde 2021, `warn` até conclusão da recarga), com exceções documentadas em `dbt/seeds/data_gap_exceptions.csv` ([spec 046](../specs/046-testes-completude-historico/spec.md)).
 
 ### `intermediate` é dataset físico no BigQuery
 `dbt_project.yml` define `intermediate: +materialized: ephemeral` como padrão da pasta, mas `int_weather__daily_enriched.sql` sobrescreve explicitamente para `materialized='view'` no schema `intermediate`. A service account do pipeline precisa de permissão de escrita nesse dataset.
@@ -80,7 +82,7 @@ seeds.locations ─────────────────────�
                 mart_climate__alerts            mart_climate__mesoregion_daily   mart_climate__seasonal
                 (table, multi-evento)           (table, 8 linhas/dia)            (table, até 4 linhas)
                                                                                            ▲
-dbt_date ──► dim_datas (table, calendário 2024–2030 + estações do Hemisfério Sul) ─────────┘
+dbt_date ──► dim_datas (table, calendário 2021–2030 + estações do Hemisfério Sul) ─────────┘
 
 weather_raw.open_meteo_hourly ──► stg_weather__hourly ──► mart_climate__hourly_facts ◄── seeds.locations
                                                           (incremental, part. dia)
