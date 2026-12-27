@@ -60,6 +60,7 @@ type OpenMeteoClient struct {
 	HTTPClient     *http.Client
 	MaxRetries     int
 	RetryBaseDelay time.Duration
+	DailyOnly      bool
 }
 
 // NewOpenMeteoClient instancia o cliente HTTP configurado.
@@ -118,7 +119,9 @@ func (c *OpenMeteoClient) FetchForecastBatch(
 	params := url.Values{}
 	params.Set("latitude", strings.Join(lats, ","))
 	params.Set("longitude", strings.Join(lons, ","))
-	params.Set("hourly", hourlyVars)
+	if !c.DailyOnly {
+		params.Set("hourly", hourlyVars)
+	}
 	params.Set("daily", dailyVars)
 	params.Set("timezone", "America/Sao_Paulo")
 	params.Set("start_date", startDate)

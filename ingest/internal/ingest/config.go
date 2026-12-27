@@ -16,6 +16,9 @@ const (
 	DefaultConcurrency    = 4
 	DefaultMaxRetries     = 3
 	DefaultChunkDays      = 31
+	// open_meteo_hourly expira partições em 450 dias no BigQuery; aplicamos margem
+	// de segurança de 5 dias para nunca gravar horas que expirariam antes do dbt.
+	HourlyRetentionSafeDays = 445
 )
 
 const (

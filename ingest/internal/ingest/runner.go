@@ -23,8 +23,10 @@ type RunOptions struct {
 	LocationIDs  []string
 	DryRun       bool
 	SkipExisting bool
+	DailyOnly    bool
 	ChunkDays    int
 	ChunkPause   time.Duration
+	Now          time.Time
 }
 
 // Summary resume o resultado de uma execução de ingestão.
@@ -71,6 +73,33 @@ func ValidateDateRange(startStr, endStr string, now time.Time) (time.Time, time.
 		return time.Time{}, time.Time{}, fmt.Errorf("-end (%s) não pode ser data futura (hoje: %s)", endStr, todayStr)
 	}
 	return start, end, nil
+}
+
+// ValidateHourlyRetention recusa gravação em weather_raw.open_meteo_hourly quando
+// startDate é anterior ao limite seguro de retenção (445 dias antes de hoje, com
+// margem de 5 dias sobre a expiração de partição de 450 dias do BigQuery).
+func ValidateHourlyRetention(startDate string, now time.Time) error {
+	start, err := time.Parse("2006-01-02", startDate)
+	if err != nil {
+		return fmt.Errorf("data inicial inválida (%q): %w", startDate, err)
+	}
+	loc, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		loc = time.FixedZone("BRT", -3*3600)
+	}
+	todayStr := now.In(loc).Format("2006-01-02")
+	today, _ := time.Parse("2006-01-02", todayStr)
+	cutoff := today.AddDate(0, 0, -HourlyRetentionSafeDays)
+	if start.Before(cutoff) {
+		return fmt.Errorf(
+			"start (%s) é anterior ao limite seguro de retenção de open_meteo_hourly (%s, %d dias antes de %s; partições expiram em 450 dias): use -daily-only",
+			startDate,
+			cutoff.Format("2006-01-02"),
+			HourlyRetentionSafeDays,
+			todayStr,
+		)
+	}
+	return nil
 }
 
 // SplitDateChunks divide [startDate, endDate] em blocos contíguos de até chunkDays dias.
@@ -136,6 +165,19 @@ func RunWithOptions(
 	if err != nil {
 		return Summary{}, err
 	}
+
+	// Proteção contra expiração de 450 dias em weather_raw.open_meteo_hourly:
+	// nunca gravar horas que expirariam antes de o dbt conseguir lê-las.
+	if !opts.DailyOnly {
+		now := opts.Now
+		if now.IsZero() {
+			now = time.Now()
+		}
+		if err := ValidateHourlyRetention(startDate, now); err != nil {
+			return Summary{}, err
+		}
+	}
+
 	batches := ChunkLocations(locations, cfg.BatchSize)
 	estimatedCalls := len(chunks) * len(batches)
 
@@ -150,6 +192,7 @@ func RunWithOptions(
 			"batches_per_chunk", len(batches),
 			"estimated_http_calls", estimatedCalls,
 			"skip_existing", opts.SkipExisting,
+			"daily_only", opts.DailyOnly,
 			"api_base", cfg.APIBase,
 		)
 		return Summary{
@@ -226,7 +269,9 @@ func RunWithOptions(
 				for j, loc := range b {
 					raw := payloads[j]
 					daily = append(daily, FlattenDaily(raw, loc.ID, extractedAt)...)
-					hourly = append(hourly, FlattenHourly(raw, loc.ID, extractedAt)...)
+					if !opts.DailyOnly {
+						hourly = append(hourly, FlattenHourly(raw, loc.ID, extractedAt)...)
+					}
 				}
 				slog.Info("Lote concluído", "batch", i+1, "total_batches", len(batches), "locations", len(b))
 				results[i] = batchResult{daily: daily, hourly: hourly}
@@ -272,8 +317,10 @@ func RunWithOptions(
 			if err := store.EnsureTable(ctx, TableDaily); err != nil {
 				return totalSummary, err
 			}
-			if err := store.EnsureTable(ctx, TableHourly); err != nil {
-				return totalSummary, err
+			if !opts.DailyOnly {
+				if err := store.EnsureTable(ctx, TableHourly); err != nil {
+					return totalSummary, err
+				}
 			}
 		}
 
@@ -281,21 +328,27 @@ func RunWithOptions(
 			if err := store.InsertDailyMissing(ctx, allDaily); err != nil {
 				return totalSummary, err
 			}
-			if err := store.InsertHourlyMissing(ctx, allHourly); err != nil {
-				return totalSummary, err
+			if !opts.DailyOnly {
+				if err := store.InsertHourlyMissing(ctx, allHourly); err != nil {
+					return totalSummary, err
+				}
 			}
 		} else {
 			if err := store.DeleteWindow(ctx, TableDaily, chunk.Start, chunk.End, opts.LocationIDs); err != nil {
 				return totalSummary, err
 			}
-			if err := store.DeleteWindow(ctx, TableHourly, chunk.Start, chunk.End, opts.LocationIDs); err != nil {
-				return totalSummary, err
+			if !opts.DailyOnly {
+				if err := store.DeleteWindow(ctx, TableHourly, chunk.Start, chunk.End, opts.LocationIDs); err != nil {
+					return totalSummary, err
+				}
 			}
 			if err := store.InsertDaily(ctx, allDaily); err != nil {
 				return totalSummary, err
 			}
-			if err := store.InsertHourly(ctx, allHourly); err != nil {
-				return totalSummary, err
+			if !opts.DailyOnly {
+				if err := store.InsertHourly(ctx, allHourly); err != nil {
+					return totalSummary, err
+				}
 			}
 		}
 

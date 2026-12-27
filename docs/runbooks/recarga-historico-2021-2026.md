@@ -15,10 +15,12 @@ Este roteiro executa o preenchimento das lacunas históricas identificadas em `m
 
 | Etapa | Descrição | Estimativa de leitura |
 |---|---|---:|
+| 1.0 | Portão pré-merge: consulta equivalente a `test_no_date_gaps_per_location` (30d) | < 2 MiB |
 | 1.1 | Diagnóstico de lacunas por data (`daily_facts`, 2 colunas) | ~16 MiB |
-| 1.2 | Início real e cobertura dos 5 municípios (`daily_facts`, 2 colunas) | ~16 MiB |
+| 1.2 | Início real e cobertura dos 5 municípios (`daily_facts` + `hourly_facts`) | ~20 MiB |
 | 1.3 | Contagem de linhas pós-lacuna com rolling 30d incompleta | ~25 MiB |
 | 1.4 | Comparação sazonal 2021+ vs. 2024+ (Spec 034) | ~40 MiB |
+| 1.5 | Aferição das fontes Open-Meteo em 8 municípios (2021–2026, somente leitura) | < 5 MiB |
 | 3 | Backup via `CREATE TABLE ... CLONE` (8 tabelas) | 0 B (metadados) |
 | 5A | Piloto abril/2026 (4 dias, 295 municípios — `daily_facts` + `hourly_facts`) | ~10 MiB |
 | 5B | Junho–julho/2026 (47 dias, 295 municípios — `daily_facts` + `hourly_facts`) | ~35 MiB |
@@ -30,6 +32,41 @@ Este roteiro executa o preenchimento das lacunas históricas identificadas em `m
 ---
 
 ## Passo 1 — Consultas de diagnóstico prévio (somente leitura)
+
+### 1.0 Portão obrigatório ANTES do merge: equivalente a `test_no_date_gaps_per_location` (< 2 MiB)
+> **REGRA DE BLOQUEIO:** Execute esta consulta **antes de fazer merge** de `feat/historico-e-completude` na `main`. Ela reproduz exatamente o teste `test_no_date_gaps_per_location` (`severity: error`). **Se retornar qualquer linha (> 0), NÃO faça o merge** até preencher ou corrigir os dias faltantes nos últimos 30 dias fechados.
+>
+> **Impacto no DAG se o teste falhar na carga diária:** como o teste depende de `mart_climate__daily_facts`, uma falha em `dbt build` **impede a execução de todos os modelos downstream de `mart_climate__daily_facts`**: deixam de rodar **`mart_climate__alerts`**, **`mart_climate__mesoregion_daily`** e **`mart_climate__seasonal`** (enquanto `staging`, `int_weather__daily_enriched`, `mart_climate__hourly_facts` e `dim_datas` não são bloqueados).
+
+```sql
+WITH bounds AS (
+  SELECT
+    MAX(date) AS max_date,
+    DATE_SUB(MAX(date), INTERVAL 29 DAY) AS min_date
+  FROM `<PROJETO>.marts.mart_climate__daily_facts`
+  WHERE date >= DATE_SUB(CURRENT_DATE(), INTERVAL 45 DAY)
+    AND date < CURRENT_DATE('America/Sao_Paulo')
+),
+expected AS (
+  SELECT l.location_id, d AS expected_date
+  FROM `<PROJETO>.seeds.locations` l
+  CROSS JOIN bounds b
+  CROSS JOIN UNNEST(GENERATE_DATE_ARRAY(b.min_date, b.max_date)) AS d
+  WHERE b.max_date IS NOT NULL
+),
+present AS (
+  SELECT DISTINCT location_id, date
+  FROM `<PROJETO>.marts.mart_climate__daily_facts` f
+  CROSS JOIN bounds b
+  WHERE f.date BETWEEN b.min_date AND b.max_date
+)
+SELECT e.location_id, e.expected_date AS missing_date
+FROM expected e
+LEFT JOIN present p
+  ON p.location_id = e.location_id AND p.date = e.expected_date
+WHERE p.date IS NULL
+ORDER BY e.location_id, e.expected_date;
+```
 
 ### 1.1 Confirmar cobertura total e datas com menos de 295 municípios (~16 MiB)
 ```sql
@@ -44,8 +81,9 @@ HAVING COUNT(DISTINCT location_id) < 295
 ORDER BY date;
 ```
 
-### 1.2 Apurar início real e cobertura dos 5 municípios (~16 MiB)
+### 1.2 Apurar início real e cobertura dos 5 municípios (`daily_facts` e `hourly_facts`, ~20 MiB)
 ```sql
+-- Diário (5 municípios)
 SELECT
   location_id,
   MIN(date) AS first_date,
@@ -55,7 +93,18 @@ FROM `<PROJETO>.marts.mart_climate__daily_facts`
 WHERE location_id IN ('tigrinhos', 'tijucas', 'timbe_do_sul', 'timbo', 'timbo_grande')
 GROUP BY location_id
 ORDER BY location_id;
+
+-- Horário: confirmar se os outros 290 municípios possuem dados anteriores a 450 dias
+SELECT
+  CASE WHEN location_id IN ('tigrinhos', 'tijucas', 'timbe_do_sul', 'timbo', 'timbo_grande')
+       THEN '5_municipios' ELSE 'outros_290' END AS grupo,
+  MIN(date) AS first_hourly_date,
+  MAX(date) AS last_hourly_date,
+  COUNTIF(date < DATE_SUB(CURRENT_DATE('America/Sao_Paulo'), INTERVAL 450 DAY)) AS linhas_anteriores_450d
+FROM `<PROJETO>.marts.mart_climate__hourly_facts`
+GROUP BY grupo;
 ```
+> **Regra para o horário:** `weather_raw.open_meteo_hourly` expira partições em **450 dias**. Se os outros 290 municípios não tiverem dados horários anteriores a 450 dias — e em qualquer caso para datas anteriores a `hoje - 445 dias` — use obrigatoriamente `-daily-only` no `weather-ingest`. O próprio CLI recusa gravar horas além de 445 dias sem `-daily-only`, evitando gravar partições que expirariam antes do dbt.
 
 ### 1.3 Medir linhas pós-lacuna com média móvel de 30 dias incompleta (~25 MiB)
 > Apenas diagnóstico para decisão futura (não recalcular linhas já consolidadas nesta entrega).
@@ -83,6 +132,35 @@ WHERE window_days < 30;
 
 ### 1.4 Comparação sazonal com e sem 2021–2023 (Spec 034, ~40 MiB)
 Execute a consulta registrada em `docs/specs/034-avaliacao-periodo-sazonal/spec.md` e anote os valores antes de rebuildar `dim_datas` e `mart_climate__seasonal`.
+
+### 1.5 Aferição baseada em evidência: Historical Forecast API vs. Archive API (< 5 MiB, somente leitura)
+Antes de escolher a fonte de cada período da recarga, compare as duas APIs da Open-Meteo contra valores já consolidados no `mart_climate__daily_facts` em **8 municípios de relevos distintos** (litoral, vale, planalto e serra) ao longo de datas existentes de **2021 a 2026**:
+
+1. Extraia a amostra de referência do BigQuery (somente leitura, `< 5 MiB`):
+   ```sql
+   SELECT
+     location_id, latitude, longitude, date,
+     temp_max_c, temp_min_c, precipitation_mm
+   FROM `<PROJETO>.marts.mart_climate__daily_facts`
+   WHERE location_id IN (
+     'florianopolis', 'joinville', 'blumenau', 'criciuma',
+     'chapeco', 'lages', 'sao_joaquim', 'urupema'
+   )
+   AND date IN (
+     DATE('2021-07-15'), DATE('2022-01-15'), DATE('2023-07-15'),
+     DATE('2024-01-15'), DATE('2025-07-15'), DATE('2026-01-15')
+   )
+   ORDER BY date, location_id;
+   ```
+2. Consulte as mesmas coordenadas e datas (apenas leitura, sem gravar no BigQuery) nas duas APIs:
+   - **Historical Forecast API:** `https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=...&longitude=...&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
+   - **Archive API (ERA5):** `https://archive-api.open-meteo.com/v1/archive?latitude=...&longitude=...&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
+3. Calcule por período (ex.: `2021`, `2022–2025`, `2026`) a **diferença média absoluta (MAE)** e a **diferença máxima absoluta** para `temp_max_c`, `temp_min_c` e `precipitation_mm` frente aos valores do BigQuery.
+4. **Critério de seleção e limite de bloqueio (stop-gate):**
+   - Para cada período, escolha a API com menor diferença média e máxima (em caso de empate, prefira Historical Forecast por incluir `uv_index_max`).
+   - **Limite máximo aceitável para prosseguir:** diferença média ≤ **1,5 °C** e máxima ≤ **4,0 °C** em `temp_max_c`/`temp_min_c`; diferença média ≤ **5,0 mm** e máxima ≤ **20,0 mm** em `precipitation_mm`.
+   - **Se nenhuma das duas APIs ficar abaixo desses limites em um período, NÃO prossiga com a recarga daquele período:** registre a evidência na `spec 045` e avalie documentar as datas em `dbt/seeds/data_gap_exceptions.csv`.
+   - Após concluir a recarga, registre a fonte efetivamente utilizada por período em `docs/specs/045-recarga-seletiva-historico/spec.md` e em `docs/steering/weather-analytics.md`.
 
 ---
 
@@ -151,11 +229,11 @@ run_pipe /usr/local/bin/weather-ingest -start 2026-04-17 -end 2026-04-20 -dry-ru
 # Junho-julho/2026 (47 dias, 295 municípios, blocos de 31 dias)
 run_pipe /usr/local/bin/weather-ingest -start 2026-06-03 -end 2026-07-19 -chunk-days 31 -dry-run
 
-# 5 municípios (ajuste -start/-end conforme Passo 1.2)
+# 5 municípios (ajuste -start/-end conforme Passo 1.2; -daily-only obrigatório para datas > 445 dias atrás)
 run_pipe /usr/local/bin/weather-ingest \
   -start 2021-01-01 -end 2025-12-31 \
   -locations tigrinhos,tijucas,timbe_do_sul,timbo,timbo_grande \
-  -chunk-days 90 -dry-run
+  -daily-only -chunk-days 90 -dry-run
 ```
 
 Confirme nos logs o total estimado de chamadas HTTP (muito abaixo dos limites gratuitos da Open-Meteo: 600/min e 10.000/dia).
@@ -213,22 +291,19 @@ Confirme nos logs o total estimado de chamadas HTTP (muito abaixo dos limites gr
 
 ### 5C — Cinco municípios (`tigrinhos,tijucas,timbe_do_sul,timbo,timbo_grande`)
 
-Use o intervalo real apurado no Passo 1.2. Para períodos anteriores à cobertura da Historical Forecast API (ex.: 2021), aponte `OPEN_METEO_API_BASE` para `https://archive-api.open-meteo.com/v1/archive` (`uv_index_max` e `visibility` ficam `NULL`, nunca zero).
+Use o intervalo real apurado no Passo 1.2 e a fonte escolhida por período no Passo 1.5. Para datas anteriores a 445 dias antes de hoje, use **obrigatoriamente `-daily-only`** (respeitando a expiração de 450 dias de `open_meteo_hourly`).
 
 ```bash
-# Exemplo por ano (repita para cada ano faltante conforme Passo 1.2)
+# Exemplo por ano (substitua API_BASE pela fonte vencedora do Passo 1.5 em cada período)
 for YEAR in 2021 2022 2023 2024 2025; do
-  API_BASE="https://historical-forecast-api.open-meteo.com/v1"
-  if [ "$YEAR" = "2021" ]; then
-    API_BASE="https://archive-api.open-meteo.com/v1/archive"
-  fi
+  API_BASE="<FONTE_ESCOLHIDA_NO_PASSO_1_5>"
   docker run --rm --env-file .env.prod -v "$PWD/secrets:/app/secrets:ro" \
     -e OPEN_METEO_API_BASE="$API_BASE" \
     "$PIPELINE_IMAGE" \
     /usr/local/bin/weather-ingest \
     -start "${YEAR}-01-01" -end "${YEAR}-12-31" \
     -locations tigrinhos,tijucas,timbe_do_sul,timbo,timbo_grande \
-    -skip-existing -chunk-days 90
+    -skip-existing -daily-only -chunk-days 90
 
   run_pipe dbt run --project-dir /app/dbt --profiles-dir /app/pipeline --no-use-colors \
     --select mart_climate__daily_facts \
@@ -276,8 +351,48 @@ run_pipe dbt test --project-dir /app/dbt --profiles-dir /app/pipeline --no-use-c
 
 ## Passo 7 — Volta ao estado anterior (Rollback)
 
-Em caso de anomalia inesperada, restaure instantaneamente a partir dos clones criados no Passo 3:
+O Passo 3 faz backup tanto das **duas tabelas brutas** (`weather_raw.open_meteo_daily`, `weather_raw.open_meteo_hourly`) quanto dos **seis marts** (`mart_climate__daily_facts`, `mart_climate__hourly_facts`, `mart_climate__alerts`, `mart_climate__mesoregion_daily`, `mart_climate__seasonal`, `dim_datas`).
 
+### Opção A (recomendada) — Volta cirúrgica: remove APENAS o que a recarga inseriu
+Preserva integralmente os dados consolidados anteriores e qualquer carga diária que tenha rodado depois do backup (restringindo a remoção às datas anteriores ao backup que não existiam nos clones):
+
+```sql
+-- 1. Remove da camada bruta apenas registros históricos inseridos pela recarga (que não existiam no backup)
+DELETE FROM `<PROJETO>.weather_raw.open_meteo_daily` t
+WHERE t.date <= (SELECT MAX(date) FROM `<PROJETO>.backup_20261227.open_meteo_daily`)
+  AND NOT EXISTS (
+    SELECT 1 FROM `<PROJETO>.backup_20261227.open_meteo_daily` b
+    WHERE b.location_id = t.location_id AND b.date = t.date
+  );
+
+DELETE FROM `<PROJETO>.weather_raw.open_meteo_hourly` t
+WHERE DATE(t.timestamp) <= (SELECT MAX(DATE(timestamp)) FROM `<PROJETO>.backup_20261227.open_meteo_hourly`)
+  AND NOT EXISTS (
+    SELECT 1 FROM `<PROJETO>.backup_20261227.open_meteo_hourly` b
+    WHERE b.location_id = t.location_id AND b.timestamp = t.timestamp
+  );
+
+-- 2. Remove dos marts incrementais apenas linhas históricas inseridas pela recarga
+DELETE FROM `<PROJETO>.marts.mart_climate__daily_facts` t
+WHERE t.date <= (SELECT MAX(date) FROM `<PROJETO>.backup_20261227.mart_climate__daily_facts`)
+  AND NOT EXISTS (
+    SELECT 1 FROM `<PROJETO>.backup_20261227.mart_climate__daily_facts` b
+    WHERE b.surrogate_key = t.surrogate_key
+  );
+
+DELETE FROM `<PROJETO>.marts.mart_climate__hourly_facts` t
+WHERE t.date <= (SELECT MAX(date) FROM `<PROJETO>.backup_20261227.mart_climate__hourly_facts`)
+  AND NOT EXISTS (
+    SELECT 1 FROM `<PROJETO>.backup_20261227.mart_climate__hourly_facts` b
+    WHERE b.surrogate_key = t.surrogate_key
+  );
+
+-- 3. Reconstrua os marts derivados (alerts, mesoregion_daily, seasonal) a partir de daily_facts
+--    e, se desejar reverter também a Spec 034, restaure dim_datas a partir do clone:
+--    CREATE OR REPLACE TABLE `<PROJETO>.marts.dim_datas` CLONE `<PROJETO>.backup_20261227.dim_datas`;
+```
+
+### Opção B — Restauração integral por clone (use só se nenhuma carga diária rodou após o Passo 3)
 ```sql
 CREATE OR REPLACE TABLE `<PROJETO>.weather_raw.open_meteo_daily`
   CLONE `<PROJETO>.backup_20261227.open_meteo_daily`;

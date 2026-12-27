@@ -101,8 +101,9 @@ Mudanças em `seeds/locations.csv` **não** corrigem o histórico fora dessa jan
 Os modelos `mart_climate__daily_facts` e `mart_climate__hourly_facts` aceitam
 `--vars '{"backfill_start": "YYYY-MM-DD", "backfill_end": "YYYY-MM-DD"}'` (spec 045), podando o
 destino no mesmo intervalo e inserindo **apenas linhas ausentes** sem sobrescrever dias
-consolidados. Sem essas variáveis, o SQL compilado é idêntico ao da carga diária padrão. O roteiro
-completo está em [`docs/runbooks/recarga-historico-2021-2026.md`](../docs/runbooks/recarga-historico-2021-2026.md).
+consolidados. As diferenças na carga diária sem essas variáveis estão documentadas na
+[spec 045](../docs/specs/045-recarga-seletiva-historico/spec.md) e o roteiro completo está em
+[`docs/runbooks/recarga-historico-2021-2026.md`](../docs/runbooks/recarga-historico-2021-2026.md).
 
 ### Colunas-chave
 
@@ -142,7 +143,7 @@ Definidos em `vars`, no [`dbt_project.yml`](dbt_project.yml). A severidade é ca
 | `test_temp_min_less_than_max` | mínima nunca maior que a máxima | `error` |
 | `test_no_date_gaps_per_location` | todos os 295 municípios nos últimos 30 dias fechados (início, meio e fim), respeitando `data_gap_exceptions` (< 2 MiB) | `error` |
 | `test_no_date_gaps_full_history` | série completa desde `2021-01-01` para os 295 municípios, respeitando `data_gap_exceptions` (~15,5 MiB) | `warn` *(elevar para `error` após recarga)* |
-| `test_mesoregion_daily_counts_match` | igualdade de contagens entre `mart_climate__mesoregion_daily` e `mart_climate__daily_facts` (~31 MiB) | `error` |
+| `test_mesoregion_daily_counts_match` | igualdade de contagens entre `mart_climate__mesoregion_daily` e `mart_climate__daily_facts` (~31 MiB) | `warn` *(elevar para `error` após validação em produção)* |
 | `test_unique_daily_facts_pk` | unicidade de `location_id` + `date` | `error` |
 | `test_alerts_have_valid_location` | todo alerta tem município no seed | `error` |
 | `test_raw_data_freshness` | todos os municípios com carga nas últimas 25 horas | `error` |

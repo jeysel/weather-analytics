@@ -1,10 +1,12 @@
-{{ config(severity = 'error') }}
+{{ config(severity = 'warn') }}
 
 -- tests/test_mesoregion_daily_counts_match.sql (specs 028, 046)
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Verifica a igualdade entre as contagens de valores não nulos em
 -- `mart_climate__mesoregion_daily` e em `mart_climate__daily_facts` por
 -- (date, mesoregion). Resolve a pendência da spec 028.
+-- Inicia em `severity = 'warn'` para não interromper a carga diária antes da
+-- validação em produção; elevar para `error` conforme critério da spec 046.
 -- Custo estimado no BigQuery: ~31 MiB (projeção mínima de colunas).
 -- ─────────────────────────────────────────────────────────────────────────────
 

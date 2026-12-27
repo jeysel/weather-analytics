@@ -588,3 +588,81 @@ func TestRunDailyDefaultBehaviorUnchanged(t *testing.T) {
 		t.Fatalf("comportamento diário padrão alterado: summary=%+v deletes=%+v", summary, store.deleteCalls)
 	}
 }
+
+func TestRunDailyOnlySkipsHourlyTableAndRequestParam(t *testing.T) {
+	var gotHourlyParam string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHourlyParam = r.URL.Query().Get("hourly")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"latitude":-26.82,"daily":{"time":["2021-12-01"],"temperature_2m_max":[29.1]}}`))
+	}))
+	defer srv.Close()
+
+	cfg := Config{
+		APIBase:        srv.URL + "/v1/archive",
+		APITimeout:     5 * time.Second,
+		GCPProject:     "proj",
+		BQDataset:      "weather_raw",
+		BatchSize:      50,
+		MaxFailureRate: 0.10,
+		Concurrency:    1,
+	}
+	client := NewOpenMeteoClient(cfg)
+	client.DailyOnly = true
+
+	store := &fakeStore{}
+	locs := []Location{{ID: "timbo", Lat: -26.82, Lon: -49.27}}
+	summary, err := RunWithOptions(context.Background(), cfg, "2021-12-01", "2021-12-01", locs, client, func(context.Context, Config) (Store, error) { return store, nil }, RunOptions{
+		LocationIDs:  []string{"timbo"},
+		SkipExisting: true,
+		DailyOnly:    true,
+		Now:          time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("esperado sucesso em -daily-only para 2021, obtido: %v", err)
+	}
+	if gotHourlyParam != "" {
+		t.Fatalf("em -daily-only não deve enviar parâmetro hourly, obtido: %q", gotHourlyParam)
+	}
+	if summary.DailyCount != 1 || summary.HourlyCount != 0 {
+		t.Fatalf("resumo inesperado em -daily-only: %+v", summary)
+	}
+	if len(store.ensureTbls) != 1 || store.ensureTbls[0] != TableDaily {
+		t.Fatalf("não deveria tocar em open_meteo_hourly: ensureTbls=%v", store.ensureTbls)
+	}
+	if store.insertedDailyMissing != 1 || store.insertedHrlyMissing != 0 {
+		t.Fatalf("inserts inesperados em -daily-only: dailyMissing=%d hourlyMissing=%d", store.insertedDailyMissing, store.insertedHrlyMissing)
+	}
+}
+
+func TestRunRejectsHourlyOlderThanRetentionWithoutDailyOnly(t *testing.T) {
+	cfg := Config{GCPProject: "proj", BQDataset: "weather_raw", BatchSize: 50, MaxFailureRate: 0.10, Concurrency: 1}
+	locs := []Location{{ID: "timbo", Lat: -26.82, Lon: -49.27}}
+	storeCalled := false
+	_, err := RunWithOptions(
+		context.Background(),
+		cfg,
+		"2021-12-01",
+		"2021-12-31",
+		locs,
+		&fakeFetcher{fn: func(context.Context, []Location, string, string) ([]ForecastPayload, error) {
+			t.Fatal("fetcher não deveria ser chamado quando retenção horária é violada")
+			return nil, nil
+		}},
+		func(context.Context, Config) (Store, error) {
+			storeCalled = true
+			return &fakeStore{}, nil
+		},
+		RunOptions{
+			LocationIDs: []string{"timbo"},
+			DailyOnly:   false,
+			Now:         time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC),
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "-daily-only") {
+		t.Fatalf("esperado erro orientando -daily-only, obtido: %v", err)
+	}
+	if storeCalled {
+		t.Fatal("store não deveria ter sido aberto")
+	}
+}

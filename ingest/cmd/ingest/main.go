@@ -17,6 +17,7 @@ func main() {
 	locationsFlag := flag.String("locations", "", "Lista separada por vírgulas de location_id para recarga seletiva")
 	dryRunFlag := flag.Bool("dry-run", false, "Simula a execução (período, municípios, blocos e chamadas) sem gravar")
 	skipExistingFlag := flag.Bool("skip-existing", false, "Insere apenas registros ausentes sem executar DELETE (ex.: janela de aquecimento)")
+	dailyOnlyFlag := flag.Bool("daily-only", false, "Carrega apenas dados diários (open_meteo_daily), sem consultar nem gravar open_meteo_hourly")
 	chunkDaysFlag := flag.Int("chunk-days", 0, "Divide períodos longos em blocos de N dias (padrão: 31 em backfill, 0 no modo diário)")
 	flag.Parse()
 
@@ -60,11 +61,13 @@ func main() {
 		LocationIDs:  locationIDs,
 		DryRun:       *dryRunFlag,
 		SkipExisting: *skipExistingFlag,
+		DailyOnly:    *dailyOnlyFlag,
 		ChunkDays:    chunkDays,
 		ChunkPause:   chunkPause,
 	}
 
 	fetcher := ingest.NewOpenMeteoClient(cfg)
+	fetcher.DailyOnly = *dailyOnlyFlag
 	storeFactory := func(ctx context.Context, c ingest.Config) (ingest.Store, error) {
 		return ingest.NewBQStore(ctx, c)
 	}
