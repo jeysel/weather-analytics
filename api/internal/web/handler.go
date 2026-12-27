@@ -172,22 +172,8 @@ func (r *Renderer) RegisterRoutes(router chi.Router) {
 		})
 	})
 
-	// Redirects 308 (Streamlit legado + relatórios consolidados), preservando query string.
-	registerRedirect := func(oldPath, newPath string) {
-		router.Get(oldPath, func(w http.ResponseWriter, req *http.Request) {
-			loc := newPath
-			if req.URL.RawQuery != "" {
-				loc = newPath + "?" + req.URL.RawQuery
-			}
-			http.Redirect(w, req, loc, http.StatusPermanentRedirect)
-		})
-	}
-	for oldPath, newPath := range LegacyStreamlitRedirects {
-		registerRedirect(oldPath, newPath)
-	}
-	for oldPath, newPath := range ConsolidatedReportRedirects {
-		registerRedirect(oldPath, newPath)
-	}
+	// Redirecionamentos 308 sem cadeia (spec 044) com Cache-Control: max-age=3600.
+	r.registerRedirects(router)
 
 	// Assets estáticos servidos sob /static/api/ com Cache-Control: immutable para assets com hash.
 	fileServer := http.StripPrefix("/static/api/", http.FileServer(http.FS(r.staticFS)))

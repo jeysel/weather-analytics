@@ -1,0 +1,159 @@
+{{ define "content" }}
+<div class="page-main">
+  <section class="page-header">
+    <p class="meta-line" id="mapa-caption">Carregando data do dia fechado...</p>
+    <h1>Mapa de Santa Catarina</h1>
+    <p class="lead">Onde fez mais calor, mais frio, choveu mais ou há mais dias sem chuva nos 295 municípios.</p>
+  </section>
+
+  <div class="filter-bar">
+    <div class="filter-field">
+      <label>Indicador</label>
+      <div class="tabs tabs--compact" role="group" aria-label="Indicador do mapa" id="mapa-indicador-tabs">
+        <button type="button" class="tab-btn" data-indicador="calor" aria-pressed="true">Calor</button>
+        <button type="button" class="tab-btn" data-indicador="frio" aria-pressed="false">Frio</button>
+        <button type="button" class="tab-btn" data-indicador="chuva" aria-pressed="false">Chuva</button>
+        <button type="button" class="tab-btn" data-indicador="seca" aria-pressed="false">Dias sem chuva</button>
+      </div>
+    </div>
+    <div class="filter-field" id="mapa-medida-wrap">
+      <label>Medida</label>
+      <div class="period-group" role="group" aria-label="Medida do indicador" id="mapa-medida-group">
+        <button type="button" class="period-btn" data-medida="pico" aria-pressed="true">Pico</button>
+        <button type="button" class="period-btn" data-medida="periodo" aria-pressed="false">Período</button>
+      </div>
+    </div>
+    <div class="filter-field" id="mapa-periodo-wrap">
+      <label>Período</label>
+      <div id="mapa-periodo"></div>
+    </div>
+    <div class="filter-field">
+      <label for="mapa-meso">Macrorregião</label>
+      <select class="select" id="mapa-meso">
+        <option value="Todas">Todas (estado)</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="mapa-state" hidden></div>
+
+  <section class="section">
+    <p class="lead" id="mapa-extremo-frase" style="margin-bottom: 16px"></p>
+    <div id="mapa-canvas" class="chart-box chart-box--map"></div>
+    <div id="mapa-legenda" class="chart-legend"></div>
+  </section>
+
+  <section class="section section--divided">
+    <div class="section__head">
+      <div>
+        <h2 id="mapa-top10-titulo">Os 10 municípios com maiores valores</h2>
+        <p class="caption" id="mapa-top10-sub">Clique no município para abrir a página completa. <a href="/metodologia">Como calculamos</a></p>
+      </div>
+      <div class="table-actions">
+        <button type="button" class="btn" id="mapa-ver-todos">Ver os 295 municípios</button>
+        <button type="button" class="btn" id="mapa-csv-btn" hidden>Exportar CSV</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table" id="tabela-mapa-top10">
+        <thead>
+          <tr>
+            <th>Município</th>
+            <th>Macrorregião</th>
+            <th class="col-num" id="mapa-col-valor">Valor</th>
+            <th id="mapa-col-extra">Data</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="mapa-todos-wrap" hidden style="margin-top: 20px">
+      <div class="filter-bar" style="padding: 12px 0; border-bottom: 0">
+        <div class="filter-field">
+          <label for="mapa-todos-ordenar">Ordenar por</label>
+          <select class="select" id="mapa-todos-ordenar">
+            <option value="valor-desc">Maior valor</option>
+            <option value="valor-asc">Menor valor</option>
+            <option value="nome-asc">Município (A–Z)</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="tabela-mapa-todos">
+          <thead>
+            <tr>
+              <th>Município</th>
+              <th>Macrorregião</th>
+              <th class="col-num" id="mapa-todos-col-valor">Valor</th>
+              <th id="mapa-todos-col-extra">Data</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--divided" id="macrorregioes">
+    <div class="section__head">
+      <div>
+        <h2>Panorama por macrorregião</h2>
+        <p class="caption">As 8 macrorregiões de Santa Catarina no período selecionado. Chuva expressa como média por município.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table" id="tabela-mapa-macros">
+        <thead>
+          <tr>
+            <th>Macrorregião</th>
+            <th class="col-num">Municípios</th>
+            <th class="col-num">Média das máximas (°C)</th>
+            <th class="col-num">Média das mínimas (°C)</th>
+            <th class="col-num">Chuva acumulada média/município (mm)</th>
+            <th class="col-num">Alertas</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section section--divided" id="recordes">
+    <div class="section__head">
+      <div>
+        <h2 id="mapa-recordes-titulo">Recordes desde 2021</h2>
+        <p class="caption" id="mapa-recordes-sub">Cinco maiores marcas estaduais (no máximo uma por município em cada lista), em valores de modelo meteorológico. <a href="/metodologia">Como calculamos</a></p>
+      </div>
+    </div>
+    <div class="grid-3" id="mapa-recordes-grid">
+      <div>
+        <h3>Maior temperatura</h3>
+        <div class="table-wrap" style="margin-top: 10px">
+          <table class="data-table" id="tabela-rec-calor">
+            <thead><tr><th>Município</th><th class="col-num">Temp. (°C)</th><th>Data</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <h3>Menor temperatura</h3>
+        <div class="table-wrap" style="margin-top: 10px">
+          <table class="data-table" id="tabela-rec-frio">
+            <thead><tr><th>Município</th><th class="col-num">Temp. (°C)</th><th>Data</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <h3>Maior chuva em um dia</h3>
+        <div class="table-wrap" style="margin-top: 10px">
+          <table class="data-table" id="tabela-rec-chuva">
+            <thead><tr><th>Município</th><th class="col-num">Chuva (mm)</th><th>Data</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+{{ end }}
