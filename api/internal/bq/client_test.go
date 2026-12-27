@@ -1,8 +1,10 @@
 package bq
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"math/big"
 	"reflect"
 	"sync"
@@ -244,4 +246,22 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func TestLogQueryMetricsSafeAndWarnsAbove10k(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	defer slog.SetDefault(prev)
+
+	logQueryMetrics("dias_sem_chuva", 295, 42*time.Millisecond)
+	logQueryMetrics("legacy_scan", 107675, 850*time.Millisecond)
+
+	out := buf.String()
+	if !containsSubstr(out, "level=INFO") || !containsSubstr(out, "op=dias_sem_chuva") || !containsSubstr(out, "rows=295") || !containsSubstr(out, "duration_ms=42") {
+		t.Fatalf("log INFO esperado ausente: %s", out)
+	}
+	if !containsSubstr(out, "level=WARN") || !containsSubstr(out, "bq_query_high_rows") || !containsSubstr(out, "op=legacy_scan") || !containsSubstr(out, "rows=107675") {
+		t.Fatalf("log WARN >10k linhas ausente: %s", out)
+	}
 }

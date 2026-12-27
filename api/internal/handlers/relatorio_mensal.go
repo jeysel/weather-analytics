@@ -223,6 +223,16 @@ func (s *Service) registerRelatorioMensal(api huma.API) {
 			}, nil
 		}
 
+		// Garante teto de 10.000 linhas retornadas pelo BigQuery (spec 044, REQ-15).
+		lastEffMonth := effectiveExcl.AddDays(-1)
+		totalMonths := (lastEffMonth.Year-inicioDate.Year)*12 + int(lastEffMonth.Month-inicioDate.Month) + 1
+		if totalMonths > 0 && len(in.Cidades)*totalMonths > maxServingQueryRows {
+			return nil, huma.Error422UnprocessableEntity(
+				fmt.Sprintf("Consulta excede o limite de %d linhas (%d cidades × %d meses). Reduza o período ou o número de municípios.",
+					maxServingQueryRows, len(in.Cidades), totalMonths),
+			)
+		}
+
 		placeholders := make([]string, len(in.Cidades))
 		params := map[string]any{
 			"inicio":         in.Inicio,
