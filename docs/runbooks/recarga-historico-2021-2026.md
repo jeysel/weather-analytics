@@ -134,33 +134,57 @@ WHERE window_days < 30;
 Execute a consulta registrada em `docs/specs/034-avaliacao-periodo-sazonal/spec.md` e anote os valores antes de rebuildar `dim_datas` e `mart_climate__seasonal`.
 
 ### 1.5 Aferição baseada em evidência: Historical Forecast API vs. Archive API (< 5 MiB, somente leitura)
-Antes de escolher a fonte de cada período da recarga, compare as duas APIs da Open-Meteo contra valores já consolidados no `mart_climate__daily_facts` em **8 municípios de relevos distintos** (litoral, vale, planalto e serra) ao longo de datas existentes de **2021 a 2026**:
+Antes de escolher a fonte de cada período da recarga, compare as duas APIs da Open-Meteo contra valores já consolidados no `mart_climate__daily_facts` em **8 municípios de relevos distintos** (litoral, vale, planalto e serra), com **10 dias seguidos em cada estação do ano**, de **2021 a 2026**, considerando **apenas datas que existem no mart**:
 
 1. Extraia a amostra de referência do BigQuery (somente leitura, `< 5 MiB`):
    ```sql
+   WITH janelas AS (
+     SELECT ano, estacao, DATE(ano, mes, 10) AS inicio, DATE(ano, mes, 19) AS fim
+     FROM UNNEST([2021, 2022, 2023, 2024, 2025, 2026]) AS ano
+     CROSS JOIN UNNEST([
+       STRUCT('verao' AS estacao, 1 AS mes),
+       STRUCT('outono' AS estacao, 4 AS mes),
+       STRUCT('inverno' AS estacao, 7 AS mes),
+       STRUCT('primavera' AS estacao, 10 AS mes)
+     ])
+   )
    SELECT
-     location_id, latitude, longitude, date,
-     temp_max_c, temp_min_c, precipitation_mm
-   FROM `<PROJETO>.marts.mart_climate__daily_facts`
-   WHERE location_id IN (
+     j.ano,
+     j.estacao,
+     f.location_id,
+     f.latitude,
+     f.longitude,
+     f.date,
+     f.temp_max_c,
+     f.temp_min_c,
+     f.precipitation_mm
+   FROM `<PROJETO>.marts.mart_climate__daily_facts` f
+   JOIN janelas j
+     ON f.date BETWEEN j.inicio AND j.fim
+   WHERE f.location_id IN (
      'florianopolis', 'joinville', 'blumenau', 'criciuma',
      'chapeco', 'lages', 'sao_joaquim', 'urupema'
    )
-   AND date IN (
-     DATE('2021-07-15'), DATE('2022-01-15'), DATE('2023-07-15'),
-     DATE('2024-01-15'), DATE('2025-07-15'), DATE('2026-01-15')
-   )
-   ORDER BY date, location_id;
+   ORDER BY f.date, f.location_id;
    ```
-2. Consulte as mesmas coordenadas e datas (apenas leitura, sem gravar no BigQuery) nas duas APIs:
-   - **Historical Forecast API:** `https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=...&longitude=...&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
-   - **Archive API (ERA5):** `https://archive-api.open-meteo.com/v1/archive?latitude=...&longitude=...&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
-3. Calcule por período (ex.: `2021`, `2022–2025`, `2026`) a **diferença média absoluta (MAE)** e a **diferença máxima absoluta** para `temp_max_c`, `temp_min_c` e `precipitation_mm` frente aos valores do BigQuery.
-4. **Critério de seleção e limite de bloqueio (stop-gate):**
-   - Para cada período, escolha a API com menor diferença média e máxima (em caso de empate, prefira Historical Forecast por incluir `uv_index_max`).
-   - **Limite máximo aceitável para prosseguir:** diferença média ≤ **1,5 °C** e máxima ≤ **4,0 °C** em `temp_max_c`/`temp_min_c`; diferença média ≤ **5,0 mm** e máxima ≤ **20,0 mm** em `precipitation_mm`.
-   - **Se nenhuma das duas APIs ficar abaixo desses limites em um período, NÃO prossiga com a recarga daquele período:** registre a evidência na `spec 045` e avalie documentar as datas em `dbt/seeds/data_gap_exceptions.csv`.
-   - Após concluir a recarga, registre a fonte efetivamente utilizada por período em `docs/specs/045-recarga-seletiva-historico/spec.md` e em `docs/steering/weather-analytics.md`.
+   > Só entram datas que efetivamente existem no mart (dias ausentes em abril ou julho de 2026 ficam automaticamente de fora do `JOIN`).
+
+2. Consulte as duas APIs **por intervalo** (cada janela de 10 dias com os 8 municípios em uma única requisição em lote, fazendo **pausa de 2 segundos entre os pedidos**, somente leitura):
+   - **Historical Forecast API:** `https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=<8_lats>&longitude=<8_lons>&start_date=YYYY-MM-10&end_date=YYYY-MM-19&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
+   - **Archive API (ERA5):** `https://archive-api.open-meteo.com/v1/archive?latitude=<8_lats>&longitude=<8_lons>&start_date=YYYY-MM-10&end_date=YYYY-MM-19&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
+   - Total de requisições: 24 janelas × 2 APIs = **48 chamadas** (com `sleep 2` entre cada pedido).
+
+3. Calcule, **por variável (`temp_max_c`, `temp_min_c`, `precipitation_mm`), por fonte e por ano (2021 a 2026)**, apenas nas datas presentes no mart:
+   - **Viés (diferença média com sinal):** `AVG(valor_api - valor_mart)` (mostra se a fonte tende sistematicamente para cima ou para baixo).
+   - **MAE (erro médio absoluto):** `AVG(ABS(valor_api - valor_mart))`.
+   - **Diferença máxima absoluta:** `MAX(ABS(valor_api - valor_mart))`.
+   - **Para chuva (`precipitation_mm`), também o viés do acumulado em %:** `((SUM(chuva_api) - SUM(chuva_mart)) / NULLIF(SUM(chuva_mart), 0)) * 100`.
+
+4. **Critérios de bloqueio (*stop-gate*) — não escolher a fonte "menos ruim" automaticamente:**
+   - **Temperatura (`temp_max_c` e `temp_min_c`):** para prosseguir em um período, a fonte escolhida precisa ter **`|viés| ≤ 0,3 °C`** **e** **`MAE ≤ 0,5 °C`**.
+   - **Chuva (`precipitation_mm`):** para prosseguir em um período, a fonte escolhida precisa ter **`|viés do acumulado| ≤ 10%`**.
+   - **Se nenhuma fonte atender aos limites acima em algum ano/período, PARE e apresente os números completos ao responsável antes de continuar.** Nunca prossiga escolhendo sozinho a fonte "menos ruim".
+   - Quando uma fonte passar em todos os critérios (em caso de empate, preferir Historical Forecast por incluir `uv_index_max`), registre a fonte efetivamente utilizada por período em `docs/specs/045-recarga-seletiva-historico/spec.md` e em `docs/steering/weather-analytics.md`.
 
 ---
 
