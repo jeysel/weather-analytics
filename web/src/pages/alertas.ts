@@ -10,7 +10,7 @@
 // cor/ícone por severidade vêm de web/src/labels.ts.
 
 import { fmtN, formatarDataISO } from "../format";
-import { SEV_COLORS, SEV_ICON } from "../labels";
+import { sevColor } from "../labels";
 import { renderTable } from "../table";
 import { byId, chartFor, setText, toggle } from "../ui";
 
@@ -125,7 +125,7 @@ function renderPorTipo(rows: PorTipoRow[]): void {
         name: rotuloSev(sev),
         type: "bar",
         stack: "sev",
-        itemStyle: { color: SEV_COLORS[sev] },
+        itemStyle: { color: sevColor(sev) },
         data: [...tipos].reverse().map((t) => chave(t, sev)),
       })),
     },
@@ -183,7 +183,7 @@ function renderRecentes(rows: RecenteRow[], maxDisplayed = RECENTES_PAGE): void 
         r.city_name,
         r.mesoregion ?? "—",
         r.alert_type_pt,
-        `${SEV_ICON[r.severity] ?? ""} ${r.severity_pt}`.trim(),
+        r.severity_pt,
         fmtN(r.temp_max, 1),
         fmtN(r.anomalia, 1),
         fmtN(r.precip, 1),

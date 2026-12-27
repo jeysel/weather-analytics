@@ -44,10 +44,11 @@ type Renderer struct {
 }
 
 type templateData struct {
-	Page    string
-	MainJS  string
-	MainCSS []string
-	Menu    []MenuItem
+	Page        string
+	MainJS      string
+	MainCSS     []string
+	FontPreload string
+	Menu        []MenuItem
 }
 
 // NewRenderer carrega o manifest do Vite (fail-fast) e compila todos os templates SSR.
@@ -156,10 +157,11 @@ func (r *Renderer) renderPage(w http.ResponseWriter, tmplName, pageID string) {
 	}
 	var buf bytes.Buffer
 	err := t.ExecuteTemplate(&buf, "layout.html", templateData{
-		Page:    pageID,
-		MainJS:  r.assets.MainJS,
-		MainCSS: r.assets.MainCSS,
-		Menu:    r.menu,
+		Page:        pageID,
+		MainJS:      r.assets.MainJS,
+		MainCSS:     r.assets.MainCSS,
+		FontPreload: r.assets.FontPreload,
+		Menu:        r.menu,
 	})
 	if err != nil {
 		http.Error(w, "erro renderizando página", http.StatusInternalServerError)

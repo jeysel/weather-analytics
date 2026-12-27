@@ -8,7 +8,7 @@
 // Lista de macrorregiões e caption de data vêm da camada de referência
 // (spec 014): /api/v1/ref/mesorregioes e /api/v1/ref/daily-meta.
 
-import * as echarts from "echarts";
+import { echarts } from "../charts";
 
 import { fmt1, formatarDataISO } from "../format";
 import { byId, chartFor, setText, toggle } from "../ui";

@@ -214,3 +214,49 @@ func TestReadyEndpointSuccessAndSanitizedError(t *testing.T) {
 		t.Fatalf("resposta 503 vazou detalhes internos: %s", body)
 	}
 }
+
+func TestFontPreloadResolvedFromManifest(t *testing.T) {
+	fsWithFont := fstest.MapFS{
+		".vite/manifest.json": &fstest.MapFile{
+			Data: []byte(`{
+				"src/main.ts": {
+					"file": "assets/main-abc123.js",
+					"css": ["assets/main-abc123.css"],
+					"assets": [
+						"assets/archivo-latin-ext-wdth-normal-999.woff2",
+						"assets/archivo-vietnamese-wdth-normal-888.woff2",
+						"assets/archivo-latin-wdth-normal-777.woff2"
+					]
+				}
+			}`),
+		},
+		"assets/main-abc123.js":                       &fstest.MapFile{Data: []byte(`console.log(1);`)},
+		"assets/main-abc123.css":                      &fstest.MapFile{Data: []byte(`body{}`)},
+		"assets/archivo-latin-wdth-normal-777.woff2":  &fstest.MapFile{Data: []byte(`woff2`)},
+	}
+
+	assets, err := LoadMainEntry(fsWithFont)
+	if err != nil {
+		t.Fatalf("LoadMainEntry falhou: %v", err)
+	}
+	want := "/static/api/assets/archivo-latin-wdth-normal-777.woff2"
+	if assets.FontPreload != want {
+		t.Fatalf("esperado FontPreload=%q, obtido %q", want, assets.FontPreload)
+	}
+
+	r := chi.NewRouter()
+	renderer, err := NewRenderer(fsWithFont)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer.RegisterRoutes(r)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, `rel="preload" href="`+want+`" as="font" type="font/woff2" crossorigin`) {
+		t.Fatalf("tag de preload da fonte latina ausente no HTML: %s", body)
+	}
+	if strings.Contains(body, "latin-ext") {
+		t.Fatalf("não deve pré-carregar subset latin-ext no HTML")
+	}
+}

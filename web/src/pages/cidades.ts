@@ -12,7 +12,7 @@
 
 import { enhanceCitySelect } from "../citypicker";
 import { fmt1, fmtN, fmtSigned, formatarDataISO } from "../format";
-import { CLASS_COLORS, CLASS_LABELS_PT, SEV_ICON } from "../labels";
+import { CLASS_COLORS, CLASS_LABELS_PT } from "../labels";
 import { renderTable } from "../table";
 import { byId, chartFor, initTabs, setText, toggle } from "../ui";
 
@@ -206,7 +206,7 @@ function renderAlertas(
       cells: [
         formatarDataISO(r.date),
         r.alert_type_pt,
-        `${SEV_ICON[r.severity] ?? ""} ${r.severity_pt}`.trim(),
+        r.severity_pt,
         fmtN(r.temp_max, 1),
         fmtN(r.anomalia, 1),
         fmtN(r.precip, 1),

@@ -7,7 +7,7 @@
 //
 // SSR entrega só o esqueleto (horario.html); tudo aqui é client-side.
 
-import * as echarts from "echarts";
+import { echarts } from "../charts";
 
 import { fmt1, formatarDataISO } from "../format";
 import { renderTable, type RowDef } from "../table";

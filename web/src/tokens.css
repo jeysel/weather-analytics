@@ -1,0 +1,89 @@
+/* Sistema de tokens editoriais — Weather Analytics (spec 042).
+ * Substitui Material Design 3. Tema claro padrão; tema escuro via [data-theme="dark"].
+ * Fonte: Archivo Variable (@fontsource-variable/archivo, SIL OFL 1.1).
+ */
+
+:root {
+  --bg: #F5F7F6;
+  --surface: #FFFFFF;
+  --text: #12211E;
+  --text-secondary: #4A5B57;
+  --line: #D3DBD9;
+  --line-strong: #B9C4C1;
+  --field-border: #6B7C78;
+  --focus: #1F6FA8;
+
+  --series-a: #A8321C;
+  --series-a-soft: #D79A89;
+  --series-b: #1B5F92;
+  --series-b-soft: #8CB6D4;
+  --series-c: #7A5C00;
+  --typical: #5F736E;
+  --band: #CBD6D3;
+
+  --dark-band-bg: #12312C;
+  --dark-band-text: #F1F5F4;
+  --dark-band-muted: #D5E0DD;
+  --dark-band-line: #6F918A;
+
+  /* Escalas sequenciais (do menor ao maior) */
+  --heat-1: #F8E3BF;
+  --heat-2: #F2BC7C;
+  --heat-3: #E38645;
+  --heat-4: #C04E24;
+  --heat-5: #74190F;
+
+  --rain-1: #E3EEF3;
+  --rain-2: #B4D2E2;
+  --rain-3: #74A9C9;
+  --rain-4: #33779F;
+  --rain-5: #10405F;
+
+  /* Severidade de alertas */
+  --sev-critical: #74190F;
+  --sev-high: #A8321C;
+  --sev-medium: #8A5A00;
+  --sev-low: #4A5B57;
+
+  /* Tipografia e layout */
+  --font-sans: "Archivo Variable", "Helvetica Neue", Arial, sans-serif;
+  --container-max: 1280px;
+  --gutter: 40px;
+  --radius-control: 4px;
+  --radius-data: 0px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0F1A18;
+  --surface: #162421;
+  --text: #E8EFED;
+  --text-secondary: #A9BAB6;
+  --line: #2A3B37;
+  --line-strong: #394E49;
+  --field-border: #7C908B;
+  --focus: #7DB8DE;
+
+  --series-a: #F0805F;
+  --series-a-soft: #8E4A3A;
+  --series-b: #7DB8DE;
+  --series-b-soft: #365C75;
+  --series-c: #D9B44A;
+  --typical: #8FA39E;
+  --band: #2C403B;
+
+  --dark-band-bg: #0A2420;
+  --dark-band-text: #E8EFED;
+  --dark-band-muted: #A9BAB6;
+  --dark-band-line: #39554F;
+
+  --sev-critical: #FF9C85;
+  --sev-high: #F0805F;
+  --sev-medium: #D9B44A;
+  --sev-low: #A9BAB6;
+}
+
+@media (max-width: 720px) {
+  :root {
+    --gutter: 20px;
+  }
+}

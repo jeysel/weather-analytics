@@ -1,43 +1,35 @@
-// Entrypoint do frontend (Vite + TypeScript).
-// Dispatch por página: `document.body.dataset.page` (definido em layout.html
-// a partir de Pages em api/internal/web/pages.go) seleciona o módulo de render.
+// Entrypoint do frontend (Vite + TypeScript, code splitting por página — spec 042).
 
+import "@fontsource-variable/archivo/wdth.css";
 import "tom-select/dist/css/tom-select.css";
-import "./m3-tokens.css";
+import "./tokens.css";
 import "./style.css";
 
 import { initNavSubmenu, initNavbarToggle } from "./nav";
-import { initAlertas } from "./pages/alertas";
-import { initCidades } from "./pages/cidades";
-import { initComparativo } from "./pages/comparativo";
-import { initHome } from "./pages/home";
-import { initHorario } from "./pages/horario";
-import { initPrecipitacao } from "./pages/precipitacao";
-import { initRelatorioCidade } from "./pages/relatorio-cidade";
-import { initRelatorioMacrorregiao } from "./pages/relatorio-macrorregiao";
-import { initRelatorioMensal } from "./pages/relatorio-mensal";
-import { initTemperatura } from "./pages/temperatura";
 import { initThemeToggle } from "./theme";
-
-const page = document.body.dataset.page;
-
-const DISPATCH: Record<string, () => void> = {
-  home: initHome,
-  temperatura: initTemperatura,
-  precipitacao: initPrecipitacao,
-  alertas: initAlertas,
-  horario: initHorario,
-  cidades: initCidades,
-  comparativo: initComparativo,
-  "relatorio-cidade": initRelatorioCidade,
-  "relatorio-mensal": initRelatorioMensal,
-  "relatorio-macrorregiao": initRelatorioMacrorregiao,
-};
 
 initThemeToggle();
 initNavbarToggle();
 initNavSubmenu();
 
-if (page !== undefined && page in DISPATCH) {
-  DISPATCH[page]();
+const page = document.body.dataset.page;
+
+const LOADERS: Record<string, () => Promise<void>> = {
+  home: () => import("./pages/home").then((m) => m.initHome()),
+  temperatura: () => import("./pages/temperatura").then((m) => m.initTemperatura()),
+  precipitacao: () => import("./pages/precipitacao").then((m) => m.initPrecipitacao()),
+  alertas: () => import("./pages/alertas").then((m) => m.initAlertas()),
+  horario: () => import("./pages/horario").then((m) => m.initHorario()),
+  cidades: () => import("./pages/cidades").then((m) => m.initCidades()),
+  "cidade-detalhe": () => import("./pages/cidades").then((m) => m.initCidades()),
+  comparativo: () => import("./pages/comparativo").then((m) => m.initComparativo()),
+  "relatorio-cidade": () => import("./pages/relatorio-cidade").then((m) => m.initRelatorioCidade()),
+  "relatorio-mensal": () => import("./pages/relatorio-mensal").then((m) => m.initRelatorioMensal()),
+  "relatorio-macrorregiao": () =>
+    import("./pages/relatorio-macrorregiao").then((m) => m.initRelatorioMacrorregiao()),
+  metodologia: () => import("./pages/metodologia").then((m) => m.initMetodologia()),
+};
+
+if (page !== undefined && page in LOADERS) {
+  void LOADERS[page]();
 }
