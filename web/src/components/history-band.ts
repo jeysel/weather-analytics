@@ -129,7 +129,7 @@ export function renderHistoryBand(
 
   const last = points[lastIdx];
   const summary = last
-    ? `Série de máxima média diária dos últimos ${points.length} dias. Em ${formatarDataISO(last.date)}, marcou ${fmt1(last.atual)} °C.`
+    ? `Série de média das máximas diárias dos últimos ${points.length} dias. Em ${formatarDataISO(last.date)}, marcou ${fmt1(last.atual)} °C.`
     : "Série diária de temperatura máxima.";
 
   attachChartA11y(
