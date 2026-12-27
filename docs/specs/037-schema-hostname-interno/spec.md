@@ -4,9 +4,9 @@
 [ ] Nova feature  [ ] Melhoria  [x] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[x] draft  [ ] em implementação  [ ] implementado  [ ] arquivado  [x] com pendências
+[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [x] com pendências
 
-Registrada em 2026-12-12. Nada implementado.
+Registrada em 2026-12-12. Opção A em implementação.
 
 ## Pendências
 - [ ] **PENDENTE:** decidir a opção (D1) e implementar a correção.
