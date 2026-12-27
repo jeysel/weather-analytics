@@ -206,7 +206,8 @@ h3 {
   color: var(--series-a);
 }
 
-.site-nav__links a[aria-current="page"] {
+.site-nav__links a[aria-current="page"],
+.site-nav__sub-toggle[aria-current="true"] {
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 6px;
@@ -412,7 +413,7 @@ h3 {
   margin-bottom: 18px;
 }
 
-.section__head > div {
+.section__head > div:first-child {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -538,7 +539,9 @@ h3 {
 /* Abas com sublinhado (padrão da referência visual) */
 .tabs {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 22px;
   border-bottom: 1px solid var(--line);
 }
@@ -919,6 +922,7 @@ h3 {
 .data-table {
   width: 100%;
   border-collapse: collapse;
+  border-spacing: 0;
   font-size: 14px;
   background: var(--surface);
 }
@@ -975,7 +979,9 @@ h3 {
 
 .table-actions {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
 }
 

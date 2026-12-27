@@ -194,8 +194,9 @@ export function initPrecipitacao(): void {
         orient: "horizontal",
         left: "center",
         bottom: 0,
+        text: [`${Math.ceil(maxVal)}\u00A0mm`, "0\u00A0mm"],
         inRange: { color: [...RAIN_SCALE] },
-        formatter: (v: number) => `${fmt1(v)} mm`,
+        formatter: (v: number) => `${fmt1(v)}\u00A0mm`,
       },
       series: [{ type: "heatmap", data: pts }],
     });

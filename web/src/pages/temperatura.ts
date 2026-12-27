@@ -179,6 +179,7 @@ export function initTemperatura(): void {
     const mutedColor = isDark ? "#394E49" : "#CBD6D3";
     const lastIdx = dates.length - 1;
 
+    const isMobile = window.innerWidth <= 720;
     setChartOption("chart-tendencia", {
       tooltip: {
         trigger: "axis",
@@ -189,18 +190,18 @@ export function initTemperatura(): void {
             head,
             ...sorted.map((p) =>
               p.seriesName === focusMeso
-                ? `<strong>${p.seriesName}: ${fmt1(p.value)} °C</strong>`
-                : `${p.seriesName}: ${fmt1(p.value)} °C`,
+                ? `<strong>${p.seriesName}: ${fmt1(p.value)}\u00A0°C</strong>`
+                : `${p.seriesName}: ${fmt1(p.value)}\u00A0°C`,
             ),
           ].join("<br/>");
         },
       },
-      grid: { left: 48, right: 140, top: 18, bottom: 32 },
+      grid: { left: 48, right: isMobile ? 20 : 228, top: 18, bottom: 32 },
       xAxis: { type: "category", data: dates.map(formatarDiaMesISO), boundaryGap: false },
       yAxis: {
         type: "value",
         scale: true,
-        axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")} °C` },
+        axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")}\u00A0°C` },
       },
       series: mesos.map((m) => {
         const isFocus = m === focusMeso;
@@ -211,7 +212,7 @@ export function initTemperatura(): void {
           z: isFocus ? 10 : 2,
           lineStyle: { color: isFocus ? highlightColor : mutedColor, width: isFocus ? 3 : 1.4 },
           itemStyle: { color: isFocus ? highlightColor : mutedColor },
-          endLabel: isFocus
+          endLabel: isFocus && !isMobile
             ? { show: true, formatter: m, color: highlightColor, fontWeight: 700, distance: 8 }
             : { show: false },
           data: dates.map((dt) => byMeso.get(m)?.get(dt) ?? null),
@@ -276,8 +277,9 @@ export function initTemperatura(): void {
         orient: "horizontal",
         left: "center",
         bottom: 0,
+        text: [`+${bound}\u00A0°C`, `−${bound}\u00A0°C`],
         inRange: { color: [...DIVERGING_SCALE] },
-        formatter: (v: number) => `${fmtSigned(v)} °C`,
+        formatter: (v: number) => `${fmtSigned(v)}\u00A0°C`,
       },
       series: [{ type: "heatmap", data: points }],
     });

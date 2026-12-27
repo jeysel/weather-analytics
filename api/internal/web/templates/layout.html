@@ -52,9 +52,11 @@
             {{- $currentPage := .Page -}}
             {{- range .Menu }}
             {{- if .IsGroup }}
+            {{- $groupActive := false -}}
+            {{- range .Children }}{{- if eq $currentPage .PageID }}{{- $groupActive = true -}}{{- end }}{{- end }}
             <li class="site-nav__has-sub">
               <button type="button" class="site-nav__sub-toggle"
-                      aria-haspopup="true" aria-expanded="false">
+                      aria-haspopup="true" aria-expanded="false"{{ if $groupActive }} aria-current="true"{{ end }}>
                 {{ .Label }}<span class="site-nav__sub-caret" aria-hidden="true"></span>
               </button>
               <ul class="site-nav__sub">
@@ -66,8 +68,9 @@
               </ul>
             </li>
             {{- else }}
+            {{- $isActive := or (eq $currentPage .Page.PageID) (and (eq $currentPage "cidade-detalhe") (eq .Page.PageID "cidades")) }}
             <li>
-              <a href="{{ .Page.Path }}"{{ if .Page.Highlight }} class="site-nav__highlight"{{ end }}{{ if eq $currentPage .Page.PageID }} aria-current="page"{{ end }}>{{ .Page.MenuLabel }}</a>
+              <a href="{{ .Page.Path }}"{{ if .Page.Highlight }} class="site-nav__highlight"{{ end }}{{ if $isActive }} aria-current="page"{{ end }}>{{ .Page.MenuLabel }}</a>
             </li>
             {{- end }}
             {{- end }}

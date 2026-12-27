@@ -250,11 +250,22 @@ export function initComparativo(): void {
           orient: "horizontal",
           left: "center",
           bottom: 0,
+          text: [`${Math.ceil(maxVal)}\u00A0mm`, "0\u00A0mm"],
           inRange: { color: [...RAIN_SCALE] },
-          formatter: (v: number) => `${fmt1(v)} mm`,
+          formatter: (v: number) => `${fmt1(v)}\u00A0mm`,
         },
         series: [{ type: "heatmap", data: pts }],
       });
+      attachChartA11y(
+        "chart-cmp-chuva",
+        `Precipitação diária acumulada em ${selMeso.value}.`,
+        ["Município", "Último dia", "Chuva (mm)"],
+        cities.map((c) => {
+          const lastDate = dates[dates.length - 1];
+          const row = data.rows.find((r) => r.city_name === c && r.date === lastDate);
+          return [c, formatarDataISO(lastDate), fmt1(row?.precipitation_mm)];
+        }),
+      );
       if (chart) {
         chart.resize();
         chart.off("click");

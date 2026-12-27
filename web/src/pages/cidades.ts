@@ -163,59 +163,79 @@ function initDetail(cityName: string): void {
   });
 
   const loadHeaderAndWeek = async () => {
-    try {
-      const [listaRes, homeRes, metaRes] = await Promise.all([
-        fetch("/api/v1/cidades/lista"),
-        fetch("/api/v1/home/resumo"),
-        fetch("/api/v1/ref/daily-meta"),
-      ]);
-      const metaLine = document.getElementById("cidade-meta-linha");
-      const parts: string[] = [];
+    const metaLine = document.getElementById("cidade-meta-linha");
+    const kpiHost = document.getElementById("cidade-semana-kpis");
+    const parts: string[] = [];
 
-      if (listaRes.ok) {
-        const list = (await listaRes.json()) as CidadeMeta[];
+    const [listaRes, homeRes, metaRes] = await Promise.all([
+      fetch("/api/v1/cidades/lista").catch(() => null),
+      fetch("/api/v1/home/resumo").catch(() => null),
+      fetch("/api/v1/ref/daily-meta").catch(() => null),
+    ]);
+
+    if (listaRes && listaRes.ok) {
+      try {
+        const raw = (await listaRes.json()) as CidadeMeta[] | { rows?: CidadeMeta[] };
+        const list = Array.isArray(raw) ? raw : (raw.rows ?? []);
         const info = list.find((c) => c.city_name === cityName);
         if (info) {
           if (info.mesoregion) parts.push(info.mesoregion);
-          if (info.altitude_m !== null) parts.push(`Altitude: ${fmtInt(info.altitude_m)} m`);
+          if (info.altitude_m !== null) parts.push(`Altitude: ${fmtInt(info.altitude_m)}\u00A0m`);
         }
+      } catch {
+        // segue sem metadados adicionais
       }
-      if (metaRes.ok) {
+    }
+    if (metaRes && metaRes.ok) {
+      try {
         const dm = (await metaRes.json()) as { max_date: string | null };
         if (dm.max_date) parts.push(`Dados fechados até ${formatarDataISO(dm.max_date)}`);
+      } catch {
+        // ignora erro de parse
       }
-      if (metaLine && parts.length > 0) metaLine.textContent = parts.join(" · ");
+    }
+    if (metaLine && parts.length > 0) metaLine.textContent = parts.join(" · ");
 
-      if (homeRes.ok) {
-        const home = (await homeRes.json()) as HomeResumoLite;
-        const m = home.municipios.find((x) => x.nome === cityName);
-        const anosTxt = home.anos_comparados.length >= 3
-          ? `${home.anos_comparados[0]} a ${home.anos_comparados[home.anos_comparados.length - 1]}`
-          : "";
-        if (m) {
-          renderMetricStrip(document.getElementById("cidade-semana-kpis"), [
-            {
-              label: "Máxima média da semana",
-              value: `${fmt1(m.temp_max_media)} °C`,
-              delta: m.diferenca_temp_max !== null ? `${fmtSigned(m.diferenca_temp_max)} °C` : undefined,
-              deltaTone: (m.diferenca_temp_max ?? 0) > 0 ? "hot" : (m.diferenca_temp_max ?? 0) < 0 ? "cold" : "neutral",
-              subtext: m.temp_max_tipica !== null && anosTxt
-                ? `${fmt1(m.temp_max_tipica)} °C na mesma semana, ${anosTxt}`
-                : "Sem histórico suficiente para comparação",
-            },
-            {
-              label: "Máxima no último dia fechado",
-              value: `${fmt1(m.temp_max_ultimo_dia)} °C`,
-            },
-            {
-              label: "Chuva acumulada na semana",
-              value: `${fmt1(m.precip_semana)} mm`,
-            },
-          ]);
-        }
+    if (!homeRes || !homeRes.ok) {
+      renderErrorState(kpiHost, "Não foi possível carregar o resumo semanal deste município.", () => {
+        void loadHeaderAndWeek();
+      });
+      return;
+    }
+
+    try {
+      const home = (await homeRes.json()) as HomeResumoLite;
+      const m = home.municipios.find((x) => x.nome === cityName);
+      const anosTxt = home.anos_comparados.length >= 3
+        ? `${home.anos_comparados[0]} a ${home.anos_comparados[home.anos_comparados.length - 1]}`
+        : "";
+      if (!m) {
+        renderEmptyState(kpiHost, "Sem dados fechados na última semana para este município.");
+        return;
       }
+      renderMetricStrip(kpiHost, [
+        {
+          label: "Máxima média da semana",
+          value: `${fmt1(m.temp_max_media)}\u00A0°C`,
+          delta: m.diferenca_temp_max !== null ? `${fmtSigned(m.diferenca_temp_max)}\u00A0°C` : undefined,
+          deltaTone: (m.diferenca_temp_max ?? 0) > 0 ? "hot" : (m.diferenca_temp_max ?? 0) < 0 ? "cold" : "neutral",
+          subtext: m.temp_max_tipica !== null && anosTxt
+            ? `Típico: ${fmt1(m.temp_max_tipica)}\u00A0°C (${anosTxt})`
+            : "Sem histórico suficiente para comparação",
+        },
+        {
+          label: "Máxima no último dia fechado",
+          value: `${fmt1(m.temp_max_ultimo_dia)}\u00A0°C`,
+        },
+        {
+          label: "Chuva acumulada na semana",
+          value: `${fmt1(m.precip_semana)}\u00A0mm`,
+        },
+      ]);
     } catch {
-      // Cabeçalho permanece com fallback SSR
+      renderErrorState(kpiHost, "Não foi possível ler o resumo semanal deste município.", () => {
+        void loadHeaderAndWeek();
+      });
     }
   };
 
