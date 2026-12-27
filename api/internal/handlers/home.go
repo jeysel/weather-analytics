@@ -172,14 +172,14 @@ func BuildHomeHeadline(in HomeHeadlineInput) HomeManchete {
 			return HomeManchete{
 				Tipo:   "calor",
 				Titulo: fmt.Sprintf("A semana foi a mais quente desde %d", primeiroAno),
-				Texto:  fmt.Sprintf("A máxima média chegou a %s °C, %s °C acima da mesma semana nos anos anteriores.", fmtPT1(atual), fmtPT1(diff)),
+				Texto:  fmt.Sprintf("A máxima média chegou a %s\u00A0°C, %s\u00A0°C acima da mesma semana nos anos anteriores.", fmtPT1(atual), fmtPT1(diff)),
 			}
 		}
 		if allColder && diff <= -2.0 {
 			return HomeManchete{
 				Tipo:   "frio",
 				Titulo: fmt.Sprintf("A semana foi a mais fria desde %d", primeiroAno),
-				Texto:  fmt.Sprintf("A máxima média ficou em %s °C, %s °C abaixo da mesma semana nos anos anteriores.", fmtPT1(atual), fmtPT1(math.Abs(diff))),
+				Texto:  fmt.Sprintf("A máxima média ficou em %s\u00A0°C, %s\u00A0°C abaixo da mesma semana nos anos anteriores.", fmtPT1(atual), fmtPT1(math.Abs(diff))),
 			}
 		}
 	}
@@ -203,21 +203,21 @@ func BuildHomeHeadline(in HomeHeadlineInput) HomeManchete {
 			return HomeManchete{
 				Tipo:   "chuva",
 				Titulo: fmt.Sprintf("A semana foi a mais chuvosa desde %d", primeiroAno),
-				Texto:  fmt.Sprintf("A chuva média por município chegou a %s mm, mais que o dobro dos %s mm típicos da mesma semana.", fmtPT1(atual), fmtPT1(tipico)),
+				Texto:  fmt.Sprintf("A chuva média por município chegou a %s\u00A0mm, mais que o dobro dos %s\u00A0mm típicos da mesma semana.", fmtPT1(atual), fmtPT1(tipico)),
 			}
 		}
 		if allDrier && atual <= 0.5*tipico {
 			return HomeManchete{
 				Tipo:   "seca",
 				Titulo: fmt.Sprintf("A semana foi a mais seca desde %d", primeiroAno),
-				Texto:  fmt.Sprintf("A chuva média por município ficou em %s mm, menos da metade dos %s mm típicos da mesma semana.", fmtPT1(atual), fmtPT1(tipico)),
+				Texto:  fmt.Sprintf("A chuva média por município ficou em %s\u00A0mm, menos da metade dos %s\u00A0mm típicos da mesma semana.", fmtPT1(atual), fmtPT1(tipico)),
 			}
 		}
 	}
 
 	texto := "Os indicadores de temperatura e chuva permaneceram próximos à faixa estimada nos anos anteriores."
 	if in.TempMaxAtual != nil && in.TempMaxTipico != nil {
-		texto = fmt.Sprintf("A máxima média foi de %s °C, próxima dos %s °C estimados na mesma semana desde %d.", fmtPT1(*in.TempMaxAtual), fmtPT1(*in.TempMaxTipico), primeiroAno)
+		texto = fmt.Sprintf("A máxima média foi de %s\u00A0°C, próxima dos %s\u00A0°C estimados na mesma semana desde %d.", fmtPT1(*in.TempMaxAtual), fmtPT1(*in.TempMaxTipico), primeiroAno)
 	}
 	return HomeManchete{
 		Tipo:   "neutra",

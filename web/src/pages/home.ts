@@ -4,7 +4,7 @@ import { bindCityDatalistSearch } from "../components/city-search";
 import { renderDotComparison } from "../components/dot-comparison";
 import { renderHistoryBand, type HistoryBandPoint } from "../components/history-band";
 import { renderMetricStrip, type MetricComparisonItem } from "../components/metric-comparison";
-import { renderSCMap, type MapPiece } from "../components/sc-map";
+import { buildRoundedPieces, renderSCMap, type MapPiece } from "../components/sc-map";
 import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
 import {
   fmt1,
@@ -66,43 +66,29 @@ function anosRangeLabel(anos: number[]): string {
   return `${anos[0]} a ${anos[anos.length - 1]}`;
 }
 
-function mapPiecesFor(metric: HomeMetricKey): { pieces: MapPiece[]; unit: string; signed: boolean } {
+function mapPiecesFor(
+  metric: HomeMetricKey,
+  municipios: HomeMunicipio[],
+): { pieces: MapPiece[]; unit: string; signed: boolean } {
+  const vals = municipios.map((m) => m[metric]);
   if (metric === "precip_semana") {
     return {
       unit: "mm",
       signed: false,
-      pieces: [
-        { lt: 5, label: "menos de 5", color: RAIN_SCALE[0] },
-        { gte: 5, lt: 20, label: "5 a 20", color: RAIN_SCALE[1] },
-        { gte: 20, lt: 50, label: "20 a 50", color: RAIN_SCALE[2] },
-        { gte: 50, lt: 100, label: "50 a 100", color: RAIN_SCALE[3] },
-        { gte: 100, label: "100 ou mais mm", color: RAIN_SCALE[4] },
-      ],
+      pieces: buildRoundedPieces(vals, RAIN_SCALE, "mm", { floorZero: true }),
     };
   }
   if (metric === "diferenca_temp_max") {
     return {
       unit: "°C",
       signed: true,
-      pieces: [
-        { lt: -3, label: "abaixo de −3", color: DIVERGING_SCALE[0] },
-        { gte: -3, lt: -1, label: "−3 a −1", color: DIVERGING_SCALE[1] },
-        { gte: -1, lte: 1, label: "−1 a +1", color: DIVERGING_SCALE[2] },
-        { gt: 1, lte: 3, label: "+1 a +3", color: DIVERGING_SCALE[3] },
-        { gt: 3, label: "acima de +3 °C", color: DIVERGING_SCALE[4] },
-      ],
+      pieces: buildRoundedPieces(vals, DIVERGING_SCALE, "°C", { signed: true }),
     };
   }
   return {
     unit: "°C",
     signed: false,
-    pieces: [
-      { lt: 20, label: "menos de 20", color: HEAT_SCALE[0] },
-      { gte: 20, lt: 25, label: "20 a 25", color: HEAT_SCALE[1] },
-      { gte: 25, lt: 30, label: "25 a 30", color: HEAT_SCALE[2] },
-      { gte: 30, lt: 35, label: "30 a 35", color: HEAT_SCALE[3] },
-      { gte: 35, label: "35 ou mais °C", color: HEAT_SCALE[4] },
-    ],
+    pieces: buildRoundedPieces(vals, HEAT_SCALE, "°C"),
   };
 }
 
@@ -131,17 +117,17 @@ export function initHome(): void {
       link.href = `/cidades/${city.slug}`;
     }
     setText("spot-macro", city.macrorregiao || "Santa Catarina");
-    setText("spot-max", `${fmt1(city.temp_max_media)} °C`);
+    setText("spot-max", `${fmt1(city.temp_max_media)}\u00A0°C`);
     setText("spot-tipica-label", `Mesma semana, ${anosTxt}`);
-    setText("spot-tipica", city.temp_max_tipica !== null ? `${fmt1(city.temp_max_tipica)} °C` : "Sem histórico");
+    setText("spot-tipica", city.temp_max_tipica !== null ? `${fmt1(city.temp_max_tipica)}\u00A0°C` : "Sem histórico");
     setText("spot-ultimo-label", periodoFim ? `Máxima em ${formatarDiaMesISO(periodoFim)}` : "Máxima no último dia");
-    setText("spot-ultimo", `${fmt1(city.temp_max_ultimo_dia)} °C`);
-    setText("spot-chuva", `${fmt1(city.precip_semana)} mm`);
+    setText("spot-ultimo", `${fmt1(city.temp_max_ultimo_dia)}\u00A0°C`);
+    setText("spot-chuva", `${fmt1(city.precip_semana)}\u00A0mm`);
   };
 
   const redrawMap = () => {
     if (dataCache === null) return;
-    const cfg = mapPiecesFor(activeMetric);
+    const cfg = mapPiecesFor(activeMetric, dataCache.municipios);
     const anosTxt = anosRangeLabel(dataCache.anos_comparados);
     void renderSCMap({
       chartId: "home-mapa",
@@ -221,31 +207,31 @@ export function initHome(): void {
     const kpis: MetricComparisonItem[] = [
       {
         label: "Máxima média",
-        value: `${fmt1(d.estado.temp_max_media.atual)} °C`,
-        delta: d.estado.temp_max_media.diferenca !== null ? `${fmtSigned(d.estado.temp_max_media.diferenca)} °C` : undefined,
+        value: `${fmt1(d.estado.temp_max_media.atual)}\u00A0°C`,
+        delta: d.estado.temp_max_media.diferenca !== null ? `${fmtSigned(d.estado.temp_max_media.diferenca)}\u00A0°C` : undefined,
         deltaTone: (d.estado.temp_max_media.diferenca ?? 0) > 0 ? "hot" : (d.estado.temp_max_media.diferenca ?? 0) < 0 ? "cold" : "neutral",
         subtext: hasHist && d.estado.temp_max_media.tipico !== null
-          ? `${fmt1(d.estado.temp_max_media.tipico)} °C na mesma semana, ${anosTxt}`
+          ? `${fmt1(d.estado.temp_max_media.tipico)}\u00A0°C na mesma semana, ${anosTxt}`
           : "Sem base histórica suficiente para comparação",
       },
       {
         label: "Mínima média",
-        value: `${fmt1(d.estado.temp_min_media.atual)} °C`,
-        delta: d.estado.temp_min_media.diferenca !== null ? `${fmtSigned(d.estado.temp_min_media.diferenca)} °C` : undefined,
+        value: `${fmt1(d.estado.temp_min_media.atual)}\u00A0°C`,
+        delta: d.estado.temp_min_media.diferenca !== null ? `${fmtSigned(d.estado.temp_min_media.diferenca)}\u00A0°C` : undefined,
         deltaTone: (d.estado.temp_min_media.diferenca ?? 0) > 0 ? "hot" : (d.estado.temp_min_media.diferenca ?? 0) < 0 ? "cold" : "neutral",
         subtext: hasHist && d.estado.temp_min_media.tipico !== null
-          ? `${fmt1(d.estado.temp_min_media.tipico)} °C na mesma semana, ${anosTxt}`
+          ? `${fmt1(d.estado.temp_min_media.tipico)}\u00A0°C na mesma semana, ${anosTxt}`
           : "Sem base histórica suficiente para comparação",
       },
       {
         label: "Chuva acumulada, média por município",
-        value: `${fmt1(d.estado.precip_media.atual)} mm`,
+        value: `${fmt1(d.estado.precip_media.atual)}\u00A0mm`,
         delta: d.estado.precip_media.diferenca_pct !== null && d.estado.precip_media.diferenca_pct !== undefined
           ? fmtPctDelta(d.estado.precip_media.diferenca_pct)
           : undefined,
         deltaTone: "rain",
         subtext: hasHist && d.estado.precip_media.tipico !== null
-          ? `${fmt1(d.estado.precip_media.tipico)} mm na mesma semana, ${anosTxt}`
+          ? `${fmt1(d.estado.precip_media.tipico)}\u00A0mm na mesma semana, ${anosTxt}`
           : "Sem base histórica suficiente para comparação",
       },
     ];
@@ -260,7 +246,8 @@ export function initHome(): void {
       serieLeg.innerHTML =
         `<span class="legend-item"><span class="legend-line" style="background: var(--series-a)" aria-hidden="true"></span>${anoAtual}</span>` +
         (hasHist
-          ? `<span class="legend-item"><span class="legend-swatch" style="background: var(--band)" aria-hidden="true"></span>Do menor ao maior valor, ${anosTxt}</span>`
+          ? `<span class="legend-item"><span class="legend-line--dashed" aria-hidden="true"></span>Média de ${anosTxt}</span>` +
+            `<span class="legend-item"><span class="legend-swatch" style="background: var(--band)" aria-hidden="true"></span>Do menor ao maior valor, ${anosTxt}</span>`
           : "");
     }
 

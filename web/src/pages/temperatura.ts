@@ -4,7 +4,7 @@ import { attachChartA11y, clearChart, setChartOption } from "../charts";
 import { renderMetricStrip } from "../components/metric-comparison";
 import { setPageMetaDate } from "../components/page-header";
 import { mountPeriodControl } from "../components/period-control";
-import { renderSCMap, type MapPiece } from "../components/sc-map";
+import { buildRoundedPieces, renderSCMap, type MapPiece } from "../components/sc-map";
 import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
 import { fmt1, fmtInt, fmtSigned, formatarDataISO, formatarDiaMesISO, slugifyCity } from "../format";
 import { DIVERGING_SCALE, HEAT_SCALE } from "../labels";
@@ -47,32 +47,12 @@ interface ExtremoRow {
 
 type TempMapMetric = "temp_max" | "temp_avg" | "temp_min";
 
-function tempMapPieces(metric: TempMapMetric): MapPiece[] {
-  if (metric === "temp_min") {
-    return [
-      { lt: 10, label: "menos de 10", color: "#10405F" },
-      { gte: 10, lt: 14, label: "10 a 14", color: "#33779F" },
-      { gte: 14, lt: 18, label: "14 a 18", color: "#74A9C9" },
-      { gte: 18, lt: 22, label: "18 a 22", color: "#B4D2E2" },
-      { gte: 22, label: "22 ou mais °C", color: "#E3EEF3" },
-    ];
-  }
-  if (metric === "temp_avg") {
-    return [
-      { lt: 16, label: "menos de 16", color: HEAT_SCALE[0] },
-      { gte: 16, lt: 20, label: "16 a 20", color: HEAT_SCALE[1] },
-      { gte: 20, lt: 24, label: "20 a 24", color: HEAT_SCALE[2] },
-      { gte: 24, lt: 28, label: "24 a 28", color: HEAT_SCALE[3] },
-      { gte: 28, label: "28 ou mais °C", color: HEAT_SCALE[4] },
-    ];
-  }
-  return [
-    { lt: 20, label: "menos de 20", color: HEAT_SCALE[0] },
-    { gte: 20, lt: 25, label: "20 a 25", color: HEAT_SCALE[1] },
-    { gte: 25, lt: 30, label: "25 a 30", color: HEAT_SCALE[2] },
-    { gte: 30, lt: 35, label: "30 a 35", color: HEAT_SCALE[3] },
-    { gte: 35, label: "35 ou mais °C", color: HEAT_SCALE[4] },
-  ];
+const COLD_SCALE = ["#10405F", "#33779F", "#74A9C9", "#B4D2E2", "#E3EEF3"] as const;
+
+function tempMapPieces(metric: TempMapMetric, rows: MapaRow[]): MapPiece[] {
+  const vals = rows.map((r) => r[metric]);
+  const scale = metric === "temp_min" ? COLD_SCALE : HEAT_SCALE;
+  return buildRoundedPieces(vals, scale, "°C");
 }
 
 export function initTemperatura(): void {
@@ -370,7 +350,7 @@ export function initTemperatura(): void {
       chartId: "temp-mapa",
       legendId: "temp-mapa-legenda",
       unit: "°C",
-      pieces: tempMapPieces(mapMetric),
+      pieces: tempMapPieces(mapMetric, lastMapaRows),
       ariaLabel: "Mapa de temperatura dos municípios de Santa Catarina",
       data: lastMapaRows.map((r) => ({
         name: r.city_name,

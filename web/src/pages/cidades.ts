@@ -4,7 +4,7 @@ import { attachChartA11y, setChartOption } from "../charts";
 import { bindCityDatalistSearch } from "../components/city-search";
 import { renderMetricStrip } from "../components/metric-comparison";
 import { mountPeriodControl } from "../components/period-control";
-import { renderSCMap, type MapPiece } from "../components/sc-map";
+import { buildRoundedPieces, renderSCMap } from "../components/sc-map";
 import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
 import { renderTable } from "../components/table";
 import { initTabs } from "../components/tabs";
@@ -68,14 +68,6 @@ interface HomeResumoLite {
   }[];
 }
 
-const MAP_PIECES: MapPiece[] = [
-  { lt: 20, label: "menos de 20", color: HEAT_SCALE[0] },
-  { gte: 20, lt: 25, label: "20 a 25", color: HEAT_SCALE[1] },
-  { gte: 25, lt: 30, label: "25 a 30", color: HEAT_SCALE[2] },
-  { gte: 30, lt: 35, label: "30 a 35", color: HEAT_SCALE[3] },
-  { gte: 35, label: "35 ou mais °C", color: HEAT_SCALE[4] },
-];
-
 function initIndex(): void {
   const input = document.getElementById("cidades-busca") as HTMLInputElement | null;
   const dl = document.getElementById("cidades-datalist") as HTMLDataListElement | null;
@@ -120,7 +112,11 @@ function initIndex(): void {
         chartId: "cidades-mapa",
         legendId: "cidades-mapa-legenda",
         unit: "°C",
-        pieces: MAP_PIECES,
+        pieces: buildRoundedPieces(
+          data.rows.map((r) => r.temp_max),
+          HEAT_SCALE,
+          "°C",
+        ),
         ariaLabel: "Mapa clicável dos 295 municípios de Santa Catarina",
         data: data.rows.map((r) => ({ name: r.city_name, value: r.temp_max, extra: r.mesoregion ?? undefined })),
       });

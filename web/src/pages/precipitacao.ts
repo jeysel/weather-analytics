@@ -4,7 +4,7 @@ import { attachChartA11y, clearChart, setChartOption } from "../charts";
 import { renderMetricStrip } from "../components/metric-comparison";
 import { setPageMetaDate } from "../components/page-header";
 import { mountPeriodControl } from "../components/period-control";
-import { renderSCMap, type MapPiece } from "../components/sc-map";
+import { buildRoundedPieces, renderSCMap } from "../components/sc-map";
 import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
 import { downloadCSV, renderTable } from "../components/table";
 import { fmt1, fmtInt, formatarDataISO, formatarDiaMesISO, slugifyCity } from "../format";
@@ -40,14 +40,6 @@ interface ExtremoRow {
   city_name: string | null;
   date: string | null;
 }
-
-const RAIN_PIECES: MapPiece[] = [
-  { lt: 10, label: "menos de 10", color: RAIN_SCALE[0] },
-  { gte: 10, lt: 50, label: "10 a 50", color: RAIN_SCALE[1] },
-  { gte: 50, lt: 100, label: "50 a 100", color: RAIN_SCALE[2] },
-  { gte: 100, lt: 200, label: "100 a 200", color: RAIN_SCALE[3] },
-  { gte: 200, label: "200 ou mais mm", color: RAIN_SCALE[4] },
-];
 
 export function initPrecipitacao(): void {
   const mesoSelect = document.getElementById("precip-meso") as HTMLSelectElement | null;
@@ -87,11 +79,17 @@ export function initPrecipitacao(): void {
   });
 
   const redrawMap = () => {
+    const pieces = buildRoundedPieces(
+      lastMapaRows.map((r) => r.precip_total),
+      RAIN_SCALE,
+      "mm",
+      { floorZero: true },
+    );
     void renderSCMap({
       chartId: "precip-mapa",
       legendId: "precip-mapa-legenda",
       unit: "mm",
-      pieces: RAIN_PIECES,
+      pieces,
       ariaLabel: "Mapa de precipitação acumulada nos municípios de Santa Catarina",
       data: lastMapaRows.map((r) => ({
         name: r.city_name,
@@ -281,6 +279,39 @@ export function initPrecipitacao(): void {
       }
       const tableEl = document.getElementById("tabela-precip") as HTMLTableElement | null;
       const emptyEl = document.getElementById("precip-tabela-vazio");
+      const mobileListEl = document.getElementById("precip-mobile-list");
+      const verMaisBtn = document.getElementById("precip-ver-mais") as HTMLButtonElement | null;
+      let mobileLimit = 10;
+
+      const renderMobileList = () => {
+        if (!mobileListEl) return;
+        mobileListEl.replaceChildren();
+        const slice = tabData.rows.slice(0, mobileLimit);
+        for (const r of slice) {
+          const row = document.createElement("div");
+          row.className = "mobile-rain-row";
+          const a = document.createElement("a");
+          a.href = `/cidades/${slugifyCity(r.city_name)}`;
+          a.textContent = r.city_name;
+          const val = document.createElement("span");
+          val.className = "mobile-rain-val";
+          val.textContent = `${fmt1(r.precip_acumulada)}\u00A0mm`;
+          const diasTxt = document.createElement("span");
+          diasTxt.className = "mobile-rain-days";
+          diasTxt.textContent = r.dias_chuva === 1 ? "1 dia" : `${fmtInt(r.dias_chuva)} dias`;
+          row.append(a, val, diasTxt);
+          mobileListEl.appendChild(row);
+        }
+        if (verMaisBtn) {
+          const hasMore = window.innerWidth <= 720 && tabData.rows.length > mobileLimit;
+          verMaisBtn.hidden = !hasMore;
+          verMaisBtn.onclick = () => {
+            mobileLimit += 15;
+            renderMobileList();
+          };
+        }
+      };
+
       if (tableEl !== null) {
         const limit = meso === "Todas" ? 25 : undefined;
         const ok = renderTable(
@@ -302,6 +333,7 @@ export function initPrecipitacao(): void {
         );
         if (ok) clearState(emptyEl);
         if (csvBtn !== null) csvBtn.hidden = !ok;
+        renderMobileList();
       }
 
       if (intRes.ok) {

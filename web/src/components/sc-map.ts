@@ -33,6 +33,85 @@ export interface RenderSCMapOptions {
   navigateOnClick?: boolean;
 }
 
+function niceStep(rawStep: number): number {
+  if (rawStep <= 0 || !Number.isFinite(rawStep)) return 1;
+  const candidates = [0.5, 1, 2, 2.5, 5, 10, 15, 20, 25, 30, 50, 75, 100, 150, 200, 250, 500];
+  for (const c of candidates) {
+    if (c >= rawStep) return c;
+  }
+  return Math.ceil(rawStep / 100) * 100;
+}
+
+function fmtCut(v: number, signed: boolean): string {
+  const rounded = Math.abs(v - Math.round(v)) < 1e-6 ? Math.round(v) : Number(v.toFixed(1));
+  const absTxt = String(Math.abs(rounded)).replace(".", ",");
+  if (!signed) return rounded < 0 ? `−${absTxt}` : absTxt;
+  if (rounded > 0) return `+${absTxt}`;
+  if (rounded < 0) return `−${absTxt}`;
+  return "0";
+}
+
+// Calcula 5 classes arredondadas a partir dos dados exibidos (spec 042).
+export function buildRoundedPieces(
+  values: (number | null | undefined)[],
+  colors: readonly string[],
+  unit: string,
+  opts: { signed?: boolean; floorZero?: boolean } = {},
+): MapPiece[] {
+  const valid = values
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+    .sort((a, b) => a - b);
+
+  const signed = opts.signed === true;
+  if (valid.length === 0) {
+    return [
+      { lt: 1, label: `menos de 1`, color: colors[0] ?? "#E3EEF3" },
+      { gte: 1, lt: 2, label: `1 a 2`, color: colors[1] ?? "#B4D2E2" },
+      { gte: 2, lt: 3, label: `2 a 3`, color: colors[2] ?? "#74A9C9" },
+      { gte: 3, lt: 4, label: `3 a 4`, color: colors[3] ?? "#33779F" },
+      { gte: 4, label: `4 ou mais\u00A0${unit}`, color: colors[4] ?? "#10405F" },
+    ];
+  }
+
+  if (signed) {
+    const p95 = Math.max(Math.abs(valid[0]!), Math.abs(valid[valid.length - 1]!));
+    const step = niceStep(Math.max(0.5, p95 / 2.2));
+    const c1 = -step * 2;
+    const c2 = -step;
+    const c3 = step;
+    const c4 = step * 2;
+    return [
+      { lt: c1, label: `abaixo de ${fmtCut(c1, true)}`, color: colors[0]! },
+      { gte: c1, lt: c2, label: `${fmtCut(c1, true)} a ${fmtCut(c2, true)}`, color: colors[1]! },
+      { gte: c2, lte: c3, label: `${fmtCut(c2, true)} a ${fmtCut(c3, true)}`, color: colors[2]! },
+      { gt: c3, lte: c4, label: `${fmtCut(c3, true)} a ${fmtCut(c4, true)}`, color: colors[3]! },
+      { gt: c4, label: `acima de ${fmtCut(c4, true)}\u00A0${unit}`, color: colors[4]! },
+    ];
+  }
+
+  // Usa percentis 10–90 para evitar que um único extremo comprima todos os 295 municípios.
+  const lo = valid[Math.floor(valid.length * 0.1)]!;
+  const hi = valid[Math.min(valid.length - 1, Math.floor(valid.length * 0.9))]!;
+  const span = Math.max(2, hi - lo);
+  const step = niceStep(span / 4);
+  let start = Math.floor(lo / step) * step;
+  if (opts.floorZero && start < 0) start = 0;
+  if (opts.floorZero && start === 0) start = step;
+
+  const c1 = start;
+  const c2 = Number((c1 + step).toFixed(2));
+  const c3 = Number((c2 + step).toFixed(2));
+  const c4 = Number((c3 + step).toFixed(2));
+
+  return [
+    { lt: c1, label: `menos de ${fmtCut(c1, false)}`, color: colors[0]! },
+    { gte: c1, lt: c2, label: `${fmtCut(c1, false)} a ${fmtCut(c2, false)}`, color: colors[1]! },
+    { gte: c2, lt: c3, label: `${fmtCut(c2, false)} a ${fmtCut(c3, false)}`, color: colors[2]! },
+    { gte: c3, lt: c4, label: `${fmtCut(c3, false)} a ${fmtCut(c4, false)}`, color: colors[3]! },
+    { gte: c4, label: `${fmtCut(c4, false)} ou mais\u00A0${unit}`, color: colors[4]! },
+  ];
+}
+
 let geoLoaded: Promise<void> | null = null;
 
 export function ensureSCGeoJSON(): Promise<void> {
@@ -74,7 +153,7 @@ export async function renderSCMap(opts: RenderSCMapOptions): Promise<void> {
   const fmtVal = (v: number | null | undefined) =>
     v === null || v === undefined || Number.isNaN(v)
       ? "Sem dado"
-      : `${opts.signed ? fmtSigned(v) : fmt1(v)} ${opts.unit}`;
+      : `${opts.signed ? fmtSigned(v) : fmt1(v)}\u00A0${opts.unit}`;
 
   const chart = setChartOption(opts.chartId, {
     tooltip: {
@@ -98,8 +177,10 @@ export async function renderSCMap(opts: RenderSCMapOptions): Promise<void> {
         map: "SC",
         roam: false,
         aspectScale: 0.88,
-        layoutCenter: ["50%", "50%"],
-        layoutSize: "98%",
+        top: 6,
+        right: 6,
+        bottom: 6,
+        left: 6,
         selectedMode: false,
         itemStyle: {
           borderColor: borderCol,

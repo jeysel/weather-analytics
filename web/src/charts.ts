@@ -188,7 +188,10 @@ export function attachChartA11y(
     const summary = document.createElement("summary");
     summary.textContent = "Ver dados do gráfico em tabela";
     details.appendChild(summary);
-    container.insertAdjacentElement("afterend", details);
+    const anchor = container.nextElementSibling?.classList.contains("chart-legend")
+      ? container.nextElementSibling
+      : container;
+    anchor.insertAdjacentElement("afterend", details);
   } else {
     while (details.children.length > 1) {
       details.lastElementChild?.remove();

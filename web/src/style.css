@@ -404,6 +404,35 @@ h3 {
   border-top: 1px solid var(--line);
 }
 
+.page-header + .section--divided,
+.filter-bar + .section--divided,
+.filter-bar + div + .section--divided,
+.page-header + div + .section--divided {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 28px;
+}
+
+.section .kpi-strip {
+  border-top: 0;
+  border-bottom: 0;
+  padding-top: 8px;
+  padding-bottom: 0;
+}
+
+.section-block {
+  margin-top: 48px;
+}
+
+.section-block + .section-block {
+  border-top: 1px solid var(--line);
+  padding-top: 48px;
+}
+
+.section-block h2 {
+  margin: 0 0 16px;
+}
+
 .section__head {
   display: flex;
   flex-wrap: wrap;
@@ -427,6 +456,23 @@ h3 {
   gap: 14px 20px;
   padding: 20px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.filter-field label,
+.filter-label {
+  display: block;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-secondary);
 }
 
 .filter-field {
@@ -783,7 +829,15 @@ h3 {
 }
 
 .chart-box--map {
-  height: 480px;
+  height: auto;
+  aspect-ratio: 15 / 10;
+  max-height: 620px;
+  min-height: 260px;
+}
+
+.hero-visual .chart-box--map {
+  aspect-ratio: 14 / 10;
+  max-height: 480px;
 }
 
 .chart-box--tall {
@@ -819,6 +873,59 @@ h3 {
   width: 22px;
   height: 3px;
   display: inline-block;
+}
+
+.legend-line--dashed {
+  width: 22px;
+  height: 0;
+  border-top: 2px dashed var(--typical);
+  display: inline-block;
+}
+
+.mobile-rain-list {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .precip-table-desktop {
+    display: none;
+  }
+
+  .mobile-rain-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--line-strong);
+  }
+
+  .mobile-rain-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    gap: 8px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 14px;
+  }
+
+  .mobile-rain-row a {
+    font-weight: 600;
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-rain-val {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .mobile-rain-days {
+    font-size: 13px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
 }
 
 .data-disclosure {
@@ -1041,10 +1148,6 @@ h3 {
 
   .data-table .col-num {
     text-align: right;
-  }
-
-  .chart-box--map {
-    height: 360px;
   }
 
   .dot-row {
