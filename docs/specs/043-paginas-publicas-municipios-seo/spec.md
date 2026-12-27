@@ -6,6 +6,8 @@
 ## Status
 [ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [x] com pendências
 
+> **Nota (2026-12-27):** Parte das rotas e páginas definidas abaixo (menu com submenu, `/temperatura`, `/precipitacao`, `/horario`, `/relatorio-cidade`, `/relatorio-mensal`, `/relatorio-macrorregiao` e as abas removidas de `/comparativo` e `/alertas`) foi **substituída pela [Spec 044](../044-simplificacao-5-paginas-dados/spec.md)** (ADR-005: simplificação para 5 páginas de dados). Este documento é preservado como histórico.
+
 ## Resumo
 Refazer todas as páginas públicas do Weather Analytics seguindo o contrato visual da Home, adicionar rotas `/cidades/{slug}`, `/como-foi-feito`, `/metodologia`, página 404 real, SEO completo (`/sitemap.xml`, `/robots.txt`, Open Graph) e novo rodapé.
 
