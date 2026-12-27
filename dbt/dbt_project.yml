@@ -85,6 +85,11 @@ seeds:
       latitude:   numeric
       longitude:  numeric
       altitude_m: numeric
+    # Seed sem linhas (nenhuma exceção registrada): o BigQuery não cria a tabela ao
+    # carregar um CSV só com cabeçalho, e os testes de completude falhariam.
+    data_gap_exceptions:
+      +post-hook:
+        - "create table if not exists {{ this }} (location_id string, gap_start date, gap_end date, reason string)"
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
 tests:
