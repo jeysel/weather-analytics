@@ -19,6 +19,6 @@ replicas:
 images:
   - name: ghcr.io/jeysel/weather-analytics/api
     newName: ghcr.io/jeysel/weather-analytics/api
-    # Promovido em 2026-12-15 — 1822b91 (Material Design 3 leve e tema claro/escuro sincronizado).
-    # Versão anterior em produção (rollback): ghcr.io/jeysel/weather-analytics/api:3014656 (commit b943c98).
-    newTag: "1822b91"
+    # Promovido em 2026-12-27 — 888b9b3 (frontend público em 5 páginas e correção de memória em dias-sem-chuva).
+    # Versão anterior em produção (rollback): ghcr.io/jeysel/weather-analytics/api:1822b91.
+    newTag: "888b9b3"
