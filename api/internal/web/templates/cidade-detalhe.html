@@ -3,8 +3,82 @@
   <section class="page-header">
     <p class="meta-line" id="cidade-meta-linha">Município de Santa Catarina</p>
     <h1>{{ if .City }}{{ .City.Name }}{{ else }}Município{{ end }}</h1>
-    <p class="lead" id="cidade-subtitulo">Resumo climático semanal, série diária e alertas do município.</p>
+    <p class="lead" id="cidade-subtitulo">Semana atual comparada aos anos anteriores, série diária de temperatura, chuva, vento, UV e alertas.</p>
+    <div class="table-actions" style="margin-top: 8px">
+      <a class="btn" id="link-cidade-comparar" href="/comparativo">Comparar com outras cidades</a>
+      <a class="btn" id="link-cidade-horario" href="/horario">Ver série horária</a>
+      <a class="btn" id="link-cidade-relatorio" href="/relatorio-cidade">Abrir relatório diário</a>
+    </div>
   </section>
-  <div id="cidade-detalhe-root" class="section"></div>
+
+  <div id="cidade-state" class="section" hidden></div>
+
+  <section class="section">
+    <h2>Semana atual comparada ao típico</h2>
+    <div id="cidade-semana-kpis" class="kpi-strip" style="margin-top: 12px"></div>
+  </section>
+
+  <div class="filter-bar">
+    <div class="filter-field">
+      <label>Janela da série diária</label>
+      <div id="cidade-periodo"></div>
+    </div>
+  </div>
+
+  <section class="section">
+    <div class="tabs" role="tablist" aria-label="Indicadores do município">
+      <button type="button" class="tab-btn" role="tab" data-tab="temp" aria-selected="true">Temperatura</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="chuva" aria-selected="false">Chuva</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="vento-uv" aria-selected="false">Vento e UV</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="alertas" aria-selected="false">Alertas</button>
+    </div>
+
+    <div id="tab-temp" class="section" style="margin-top: 24px">
+      <h2>Temperatura diária (°C)</h2>
+      <p class="caption" style="margin: 6px 0 14px">Máxima, média e mínima observadas no período.</p>
+      <div id="chart-cidade-temp" class="chart-box"></div>
+    </div>
+
+    <div id="tab-chuva" class="section" style="margin-top: 24px" hidden>
+      <h2>Precipitação diária (mm)</h2>
+      <p class="caption" id="cidade-chuva-resumo" style="margin: 6px 0 14px">Dia de chuva considera acumulado ≥ 1,0 mm.</p>
+      <div id="chart-cidade-chuva" class="chart-box"></div>
+    </div>
+
+    <div id="tab-vento-uv" class="section" style="margin-top: 24px" hidden>
+      <div class="grid-2">
+        <div>
+          <h2>Rajada máxima de vento (km/h)</h2>
+          <div id="chart-cidade-vento" class="chart-box chart-box--compact" style="margin-top: 12px"></div>
+        </div>
+        <div>
+          <h2>Índice UV máximo</h2>
+          <div id="chart-cidade-uv" class="chart-box chart-box--compact" style="margin-top: 12px"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-alertas" class="section" style="margin-top: 24px" hidden>
+      <h2>Alertas recentes do município</h2>
+      <div class="table-wrap" style="margin-top: 14px">
+        <table class="data-table" id="tabela-cidade-alertas">
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Tipo</th>
+              <th>Gravidade</th>
+              <th class="col-num">Máx (°C)</th>
+              <th class="col-num">Desvio (°C)</th>
+              <th class="col-num">Chuva (mm)</th>
+              <th class="col-num">Vento (km/h)</th>
+              <th class="col-num">UV</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div id="cidade-alertas-vazio" hidden></div>
+    </div>
+  </section>
 </div>
 {{ end }}

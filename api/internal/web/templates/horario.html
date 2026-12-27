@@ -1,92 +1,81 @@
-{{ define "title" }}Padrão Horário — Weather Analytics{{ end }}
 {{ define "content" }}
-<nav class="breadcrumb" aria-label="Trilha de navegação">
-  <a href="/">Início</a> <span aria-hidden="true">/</span> Padrão Horário
-</nav>
+<div class="page-main">
+  <section class="page-header">
+    <p class="meta-line" id="horario-caption">Carregando data do dia fechado…</p>
+    <h1>Padrão horário</h1>
+    <p class="lead">Série hora a hora de temperatura, umidade, vento e precipitação. Todos os horários estão em hora local de Santa Catarina (America/Sao_Paulo).</p>
+  </section>
 
-<h1 class="heading-icon">{{ icon "clock" 26 }}<span>Padrão Horário</span></h1>
-
-<form class="filter-bar" id="horario-filtros" autocomplete="off">
-  <div class="filter-field">
-    <label for="filtro-municipio">Município</label>
-    <select id="filtro-municipio" name="municipio">
-      <option value="">Selecione…</option>
-    </select>
+  <div class="filter-bar">
+    <div class="filter-field">
+      <label for="horario-cidade">Município</label>
+      <select id="horario-cidade" class="select"></select>
+    </div>
+    <div class="filter-field">
+      <label>Período</label>
+      <div id="horario-periodo"></div>
+    </div>
   </div>
-  <div class="filter-field">
-    <label for="filtro-dias">Período (dias)</label>
-    <input type="number" id="filtro-dias" name="dias" min="3" max="30" step="1" value="7" />
-  </div>
-</form>
 
-<p id="horario-subtitulo" class="page-subtitle" hidden></p>
-<p id="horario-caption" class="page-caption" hidden></p>
+  <div id="horario-state" class="section" hidden></div>
 
-<p id="msg-sem-municipio">Selecione um município na barra lateral.</p>
-<p id="msg-sem-cidade" hidden>Sem dados horários para este município.</p>
+  <section class="section">
+    <div class="tabs" role="tablist" aria-label="Visualizações horárias">
+      <button type="button" class="tab-btn" role="tab" data-tab="temp-umid" aria-selected="true">Temperatura e umidade</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="vento-chuva" aria-selected="false">Vento e chuva</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="padrao" aria-selected="false">Perfil médio de 24 h</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="resumo" aria-selected="false">Extremos e resumo diário</button>
+    </div>
 
-<div class="tabs" role="tablist">
-  <button type="button" class="tab-btn" role="tab" data-tab="serie" aria-selected="true">
-    {{ icon "thermometer" 15 }} Temperatura &amp; Umidade
-  </button>
-  <button type="button" class="tab-btn" role="tab" data-tab="vento" aria-selected="false">
-    {{ icon "wind" 15 }} Vento &amp; Chuva
-  </button>
-  <button type="button" class="tab-btn" role="tab" data-tab="padrao" aria-selected="false">
-    {{ icon "bar-chart" 15 }} Padrão 24h
-  </button>
-  <button type="button" class="tab-btn" role="tab" data-tab="resumo" aria-selected="false">
-    {{ icon "file-text" 15 }} Resumo &amp; Extremos
-  </button>
+    <div id="tab-temp-umid" class="section" style="margin-top: 24px">
+      <h2>Temperatura (°C) — hora local</h2>
+      <div id="chart-horario-temp" class="chart-box chart-box--compact" style="margin-top: 10px"></div>
+      <h2 style="margin-top: 28px">Umidade relativa (%) — hora local</h2>
+      <div id="chart-horario-umid" class="chart-box chart-box--compact" style="margin-top: 10px"></div>
+    </div>
+
+    <div id="tab-vento-chuva" class="section" style="margin-top: 24px" hidden>
+      <h2>Precipitação horária (mm) — hora local</h2>
+      <div id="chart-horario-chuva" class="chart-box chart-box--compact" style="margin-top: 10px"></div>
+      <h2 style="margin-top: 28px">Velocidade do vento (km/h) — hora local</h2>
+      <div id="chart-horario-vento" class="chart-box chart-box--compact" style="margin-top: 10px"></div>
+    </div>
+
+    <div id="tab-padrao" class="section" style="margin-top: 24px" hidden>
+      <h2>Perfil médio por hora do dia (0h a 23h, hora local)</h2>
+      <div id="chart-horario-padrao-temp" class="chart-box chart-box--compact" style="margin-top: 12px"></div>
+      <div id="chart-horario-padrao-umid" class="chart-box chart-box--compact" style="margin-top: 20px"></div>
+    </div>
+
+    <div id="tab-resumo" class="section" style="margin-top: 24px" hidden>
+      <div class="section__head">
+        <div>
+          <h2>Extremos no período (hora local)</h2>
+        </div>
+        <div class="table-actions">
+          <button type="button" class="btn" id="horario-csv-btn" hidden>Exportar CSV</button>
+        </div>
+      </div>
+      <div id="horario-extremos" class="kpi-strip" style="margin-top: 0"></div>
+
+      <h2 style="margin-top: 32px">Resumo diário</h2>
+      <div class="table-wrap" style="margin-top: 12px">
+        <table class="data-table" id="tabela-horario-dias">
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th class="col-num">Mín (°C)</th>
+              <th class="col-num">Média (°C)</th>
+              <th class="col-num">Máx (°C)</th>
+              <th class="col-num">Umid. média (%)</th>
+              <th class="col-num">Chuva (mm)</th>
+              <th class="col-num">Vento máx (km/h)</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 </div>
-
-<section id="tab-serie" class="tab-panel" role="tabpanel" aria-label="Temperatura & Umidade">
-  <p id="msg-serie-vazia" hidden>Sem dados horários para este município no período.</p>
-  <div id="chart-serie" class="chart" style="width: 100%; height: 380px"></div>
-</section>
-
-<section id="tab-vento" class="tab-panel" role="tabpanel" aria-label="Vento & Chuva" hidden>
-  <p id="msg-vento-vazia" hidden>Sem dados horários para este município no período.</p>
-  <div id="chart-vento" class="chart" style="width: 100%; height: 380px"></div>
-</section>
-
-<section id="tab-padrao" class="tab-panel" role="tabpanel" aria-label="Padrão 24h" hidden>
-  <p id="msg-padrao-vazio" hidden>Sem dados suficientes para calcular o padrão horário.</p>
-  <div id="chart-padrao" class="chart" style="width: 100%; height: 520px"></div>
-  <p id="padrao-caption" class="page-caption" hidden></p>
-</section>
-
-<section id="tab-resumo" class="tab-panel" role="tabpanel" aria-label="Resumo e Extremos" hidden>
-  <p id="msg-resumo-vazio" hidden>Sem dados horários para o resumo tabular.</p>
-  <h3>Extremos do período</h3>
-  <div class="data-table">
-    <table id="tabela-horario-extremos" hidden>
-      <thead>
-        <tr>
-          <th>Indicador</th>
-          <th class="col-num">Valor</th>
-          <th>Instante</th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-  </div>
-  <h3>Resumo diário</h3>
-  <div class="data-table">
-    <table id="tabela-horario-dias" hidden>
-      <thead>
-        <tr>
-          <th>Data</th>
-          <th class="col-num">Temp. Mín (°C)</th>
-          <th class="col-num">Temp. Méd (°C)</th>
-          <th class="col-num">Temp. Máx (°C)</th>
-          <th class="col-num">Umid. Méd (%)</th>
-          <th class="col-num">Chuva (mm)</th>
-          <th class="col-num">Vento Máx (km/h)</th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-  </div>
-</section>
 {{ end }}

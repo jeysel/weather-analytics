@@ -1,26 +1,27 @@
-// Página Cidades / "Perfil por Município" (spec 011) —
-// migração de streamlit/pages/5_Cidades.py.
-//
-// Cabeçalho + 4 KPIs + 4 abas lendo /api/v1/cidades/*:
-//   - lista (municípios COM metadados: lat/lon/altitude/macrorregião)
-//   - clima (linhas diárias + resumo agregado para os KPIs)
-//   - alertas (tabela HTML, ≤100)
-//
-// altitude_m nulo -> placeholder "—" no cabeçalho (correção deliberada de
-// robustez, spec 011). Rótulo/cor de classe e tradução de alerta: labels.ts
-// (spec 014) — clima devolve o valor cru; alertas já vêm traduzidos.
+// Páginas Municípios (/cidades) e Detalhe do Município (/cidades/{slug}) (spec 043).
 
-import { enhanceCitySelect } from "../citypicker";
-import { fmt1, fmtN, fmtSigned, formatarDataISO } from "../format";
-import { CLASS_COLORS, CLASS_LABELS_PT } from "../labels";
-import { renderTable } from "../table";
-import { byId, chartFor, initTabs, setText, toggle } from "../ui";
+import { attachChartA11y, setChartOption } from "../charts";
+import { bindCityDatalistSearch } from "../components/city-search";
+import { renderMetricStrip } from "../components/metric-comparison";
+import { mountPeriodControl } from "../components/period-control";
+import { renderSCMap, type MapPiece } from "../components/sc-map";
+import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { renderTable } from "../components/table";
+import { initTabs } from "../components/tabs";
+import {
+  fmt1,
+  fmtInt,
+  fmtSigned,
+  formatarDataISO,
+  formatarDiaMesISO,
+  slugifyCity,
+} from "../format";
+import { HEAT_SCALE } from "../labels";
+import { createRequestController, isAbortError, onUrlPop, readUrlParams, syncUrlParams } from "../url-state";
 
 interface CidadeMeta {
   city_name: string;
   mesoregion: string | null;
-  latitude: number | null;
-  longitude: number | null;
   altitude_m: number | null;
 }
 interface ClimaRow {
@@ -28,25 +29,21 @@ interface ClimaRow {
   temp_max_c: number | null;
   temp_min_c: number | null;
   temp_avg_c: number | null;
-  temp_anomaly_c: number | null;
   precipitation_mm: number | null;
-  precipitation_class: string | null;
   wind_speed_max_kmh: number | null;
   uv_index_max: number | null;
 }
-interface ClimaResumo {
-  temp_max_mean: number | null;
-  temp_min_mean: number | null;
-  temp_anomaly_mean: number | null;
-  precip_total: number | null;
-  dias_chuva: number;
-  dias_total: number;
-}
 interface ClimaResponse {
-  resumo: ClimaResumo | null;
+  resumo: {
+    temp_max_mean: number | null;
+    temp_min_mean: number | null;
+    precip_total: number | null;
+    dias_chuva: number;
+    dias_total: number;
+  } | null;
   rows: ClimaRow[];
 }
-interface AlertaRow {
+interface CidadeAlertaRow {
   date: string;
   alert_type_pt: string;
   severity: string;
@@ -57,269 +54,319 @@ interface AlertaRow {
   vento: number | null;
   uv_index_max: number | null;
 }
-
-const meta = new Map<string, CidadeMeta>();
-
-// Paginação client-side da tabela de alertas (spec 018). Estado de módulo, não
-// global: quantas linhas mostrar e a última resposta de /alertas, pra o botão
-// "Ver mais" re-renderizar sem refazer a busca.
-const ALERTAS_PAGE = 10;
-let alertasMax = ALERTAS_PAGE;
-let ultimoAlertas: { rows: AlertaRow[]; city: string; days: number } | null = null;
-
-function hemisferio(valor: number, neg: string, pos: string): string {
-  return `${Math.abs(valor).toFixed(2)}°${valor < 0 ? neg : pos}`;
+interface HomeResumoLite {
+  anos_comparados: number[];
+  municipios: {
+    nome: string;
+    slug: string;
+    macrorregiao: string;
+    temp_max_media: number | null;
+    temp_max_tipica: number | null;
+    diferenca_temp_max: number | null;
+    temp_max_ultimo_dia: number | null;
+    precip_semana: number | null;
+  }[];
 }
 
-function renderCabecalho(info: CidadeMeta): void {
-  setText("cidade-nome", `📍 ${info.city_name}`);
-  const alt = info.altitude_m === null ? "—" : `${info.altitude_m.toFixed(0)} m`;
-  const coords =
-    info.latitude !== null && info.longitude !== null
-      ? ` · ${hemisferio(info.latitude, "S", "N")}, ${hemisferio(info.longitude, "W", "E")}`
-      : "";
-  setText(
-    "cidade-caption",
-    `Macrorregião: ${info.mesoregion ?? "—"} · Altitude: ${alt}${coords}`,
-  );
-}
+const MAP_PIECES: MapPiece[] = [
+  { lt: 20, label: "menos de 20", color: HEAT_SCALE[0] },
+  { gte: 20, lt: 25, label: "20 a 25", color: HEAT_SCALE[1] },
+  { gte: 25, lt: 30, label: "25 a 30", color: HEAT_SCALE[2] },
+  { gte: 30, lt: 35, label: "30 a 35", color: HEAT_SCALE[3] },
+  { gte: 35, label: "35 ou mais °C", color: HEAT_SCALE[4] },
+];
 
-function renderKpis(r: ClimaResumo): void {
-  // Sem lógica condicional aqui: o servidor já decide o que é "sem dado"
-  // (campos null no resumo agregado, ver _mean() em api/app/routers/cidades.py)
-  // e fmt1/fmtSigned viram "—". Em particular a Anomalia Média é "—" quando
-  // não há dado, não "+0.0" como no Streamlit.
-  setText("kpi-temp-max", `${fmt1(r.temp_max_mean)} °C`);
-  setText("kpi-temp-min", `${fmt1(r.temp_min_mean)} °C`);
-  setText("kpi-precip", `${fmt1(r.precip_total)} mm`);
-  setText("kpi-anomalia", `${fmtSigned(r.temp_anomaly_mean)} °C`);
-  setText("kpi-total-chuva", `${fmt1(r.precip_total)} mm`);
-  setText("kpi-dias-chuva", `${r.dias_chuva} de ${r.dias_total}`);
-}
+function initIndex(): void {
+  const input = document.getElementById("cidades-busca") as HTMLInputElement | null;
+  const dl = document.getElementById("cidades-datalist") as HTMLDataListElement | null;
+  const azList = document.getElementById("cidades-az-list");
+  const countEl = document.getElementById("cidades-az-count");
+  const stateEl = document.getElementById("cidades-state");
 
-// ── Aba Temperatura ────────────────────────────────────────────────────────
-function renderTemp(rows: ClimaRow[]): void {
-  const chart = chartFor("chart-temp");
-  if (chart === null) return;
-  const datas = rows.map((r) => formatarDataISO(r.date));
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", valueFormatter: (v: unknown) => fmt1(Number(v)) },
-      legend: { top: 0 },
-      grid: { left: 48, right: 56, top: 36, bottom: 32 },
-      xAxis: { type: "category", data: datas },
-      yAxis: [
-        { type: "value", name: "°C" },
-        { type: "value", name: "Anomalia (°C)", position: "right" },
-      ],
-      series: [
-        { name: "Máxima", type: "line", showSymbol: false, itemStyle: { color: "#EF5350" }, data: rows.map((r) => r.temp_max_c) },
-        { name: "Média", type: "line", showSymbol: false, itemStyle: { color: "#FFA726" }, data: rows.map((r) => r.temp_avg_c) },
-        { name: "Mínima", type: "line", showSymbol: false, itemStyle: { color: "#42A5F5" }, data: rows.map((r) => r.temp_min_c) },
-        {
-          name: "Anomalia",
-          type: "bar",
-          yAxisIndex: 1,
-          // null (dado ausente) -> null puro: o ECharts trata como gap e não
-          // desenha barra. Converter para 0 faria um dia sem dado virar uma
-          // barra de altura zero, indistinguível de anomalia real igual a zero
-          // (mesmo problema já corrigido no KPI agregado).
-          data: rows.map((r) => {
-            const v = r.temp_anomaly_c;
-            return v === null
-              ? null
-              : { value: v, itemStyle: { color: v > 0 ? "#D32F2F" : "#1565C0", opacity: 0.45 } };
-          }),
-        },
-      ],
-    },
-    true,
-  );
-}
+  const items = azList ? Array.from(azList.querySelectorAll<HTMLLIElement>("li")) : [];
+  const cityNames = items.map((li) => li.textContent?.trim() ?? "").filter(Boolean);
 
-// ── Aba Precipitação ──────────────────────────────────────────────────────
-function renderPrecip(rows: ClimaRow[]): void {
-  const chart = chartFor("chart-precip");
-  if (chart === null) return;
-  const datas = rows.map((r) => formatarDataISO(r.date));
-  const classes = [...new Set(rows.map((r) => r.precipitation_class ?? "—"))];
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-      legend: { top: 0 },
-      grid: { left: 48, right: 16, top: 36, bottom: 32 },
-      xAxis: { type: "category", data: datas },
-      yAxis: { type: "value", name: "Precipitação (mm)" },
-      series: classes.map((cls) => ({
-        name: CLASS_LABELS_PT[cls] ?? cls,
-        type: "bar",
-        stack: "chuva",
-        itemStyle: { color: CLASS_COLORS[cls] },
-        data: rows.map((r) => ((r.precipitation_class ?? "—") === cls ? r.precipitation_mm : null)),
-      })),
-    },
-    true,
-  );
-}
-
-// ── Aba Vento & UV ────────────────────────────────────────────────────────
-function renderVento(rows: ClimaRow[]): void {
-  const chart = chartFor("chart-vento");
-  if (chart === null) return;
-  const datas = rows.map((r) => formatarDataISO(r.date));
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", valueFormatter: (v: unknown) => fmt1(Number(v)) },
-      legend: { top: 0 },
-      grid: { left: 48, right: 56, top: 36, bottom: 32 },
-      xAxis: { type: "category", data: datas },
-      yAxis: [
-        { type: "value", name: "Vento Máx (km/h)" },
-        { type: "value", name: "Índice UV", position: "right" },
-      ],
-      series: [
-        { name: "Vento Máx (km/h)", type: "bar", itemStyle: { color: "#66BB6A" }, data: rows.map((r) => r.wind_speed_max_kmh) },
-        { name: "Índice UV Máx", type: "line", showSymbol: false, yAxisIndex: 1, itemStyle: { color: "#FF8F00" }, data: rows.map((r) => r.uv_index_max) },
-      ],
-    },
-    true,
-  );
-}
-
-// ── Aba Alertas ───────────────────────────────────────────────────────────
-// Renderiza só as primeiras `maxDisplayed` linhas (spec 018). O botão
-// "Ver mais" chama de novo com um valor maior — sem refazer a busca, a lista
-// completa fica em `ultimoAlertas`.
-function renderAlertas(
-  rows: AlertaRow[],
-  city: string,
-  days: number,
-  maxDisplayed = ALERTAS_PAGE,
-): void {
-  const tabela = byId<HTMLTableElement>("tabela-alertas");
-  const btnMais = byId<HTMLButtonElement>("btn-mais-alertas");
-  if (tabela === null) return;
-
-  const ok = renderTable(
-    tabela,
-    rows.map((r) => ({
-      cells: [
-        formatarDataISO(r.date),
-        r.alert_type_pt,
-        r.severity_pt,
-        fmtN(r.temp_max, 1),
-        fmtN(r.anomalia, 1),
-        fmtN(r.precip, 1),
-        fmtN(r.vento, 1),
-        fmtN(r.uv_index_max, 0),
-      ],
-    })),
-    {
-      limit: maxDisplayed,
-      onEmpty: () => {
-        toggle(btnMais, false);
-        setText("msg-sem-alertas", `Nenhum alerta registrado para ${city} nos últimos ${days} dias.`);
+  if (input !== null && dl !== null) {
+    bindCityDatalistSearch({
+      input,
+      datalist: dl,
+      cities: cityNames,
+      onSelect: (_name, slug) => {
+        window.location.href = `/cidades/${slug}`;
       },
+    });
+    input.addEventListener("input", () => {
+      const q = slugifyCity(input.value);
+      let visible = 0;
+      for (const li of items) {
+        const match = q === "" || slugifyCity(li.textContent ?? "").includes(q);
+        li.hidden = !match;
+        if (match) visible++;
+      }
+      if (countEl !== null) {
+        countEl.textContent = `${fmtInt(visible)} de ${fmtInt(items.length)} municípios exibidos.`;
+      }
+    });
+  }
+
+  const loadMap = async () => {
+    renderSkeleton(stateEl, 2, false);
+    try {
+      const res = await fetch("/api/v1/temperatura/mapa?days=7");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      clearState(stateEl);
+      const data = (await res.json()) as { rows: { city_name: string; mesoregion: string | null; temp_max: number | null }[] };
+      await renderSCMap({
+        chartId: "cidades-mapa",
+        legendId: "cidades-mapa-legenda",
+        unit: "°C",
+        pieces: MAP_PIECES,
+        ariaLabel: "Mapa clicável dos 295 municípios de Santa Catarina",
+        data: data.rows.map((r) => ({ name: r.city_name, value: r.temp_max, extra: r.mesoregion ?? undefined })),
+      });
+    } catch {
+      renderErrorState(stateEl, "Não foi possível carregar o mapa de municípios.", () => void loadMap());
+    }
+  };
+
+  void loadMap();
+}
+
+function initDetail(cityName: string): void {
+  const stateEl = document.getElementById("cidade-state");
+  const reqCtrl = createRequestController();
+  const enc = encodeURIComponent(cityName);
+
+  // Links preenchidos para Comparar, Horário e Relatório
+  const lCmp = document.getElementById("link-cidade-comparar") as HTMLAnchorElement | null;
+  if (lCmp) lCmp.href = `/comparativo?a=${enc}`;
+  const lHor = document.getElementById("link-cidade-horario") as HTMLAnchorElement | null;
+  if (lHor) lHor.href = `/horario?city=${enc}`;
+  const lRel = document.getElementById("link-cidade-relatorio") as HTMLAnchorElement | null;
+  if (lRel) lRel.href = `/relatorio-cidade?cidades=${enc}`;
+
+  const initialParams = readUrlParams();
+  let days = [30, 90, 180, 365].includes(Number(initialParams.get("days"))) ? Number(initialParams.get("days")) : 90;
+
+  initTabs(document, () => {
+    window.dispatchEvent(new Event("resize"));
+  });
+
+  const periodCtrl = mountPeriodControl(document.getElementById("cidade-periodo"), {
+    options: [30, 90, 180, 365],
+    initial: days,
+    onChange: (d) => {
+      days = d;
+      syncUrlParams({ days: String(days) }, "push");
+      void loadSeries();
     },
-  );
-  if (!ok) return;
+  });
 
-  toggle(byId("msg-sem-alertas"), false);
-  const restantes = Math.max(0, rows.length - maxDisplayed);
-  if (btnMais !== null) {
-    btnMais.hidden = restantes <= 0;
-    btnMais.textContent = `Ver mais alertas (${restantes} restantes)`;
-  }
-}
+  const loadHeaderAndWeek = async () => {
+    try {
+      const [listaRes, homeRes, metaRes] = await Promise.all([
+        fetch("/api/v1/cidades/lista"),
+        fetch("/api/v1/home/resumo"),
+        fetch("/api/v1/ref/daily-meta"),
+      ]);
+      const metaLine = document.getElementById("cidade-meta-linha");
+      const parts: string[] = [];
 
-// ── Orquestração ──────────────────────────────────────────────────────────
-function clampDias(raw: string): number {
-  const n = Number.parseInt(raw, 10);
-  if (Number.isNaN(n)) return 90;
-  return Math.min(365, Math.max(30, n));
-}
+      if (listaRes.ok) {
+        const list = (await listaRes.json()) as CidadeMeta[];
+        const info = list.find((c) => c.city_name === cityName);
+        if (info) {
+          if (info.mesoregion) parts.push(info.mesoregion);
+          if (info.altitude_m !== null) parts.push(`Altitude: ${fmtInt(info.altitude_m)} m`);
+        }
+      }
+      if (metaRes.ok) {
+        const dm = (await metaRes.json()) as { max_date: string | null };
+        if (dm.max_date) parts.push(`Dados fechados até ${formatarDataISO(dm.max_date)}`);
+      }
+      if (metaLine && parts.length > 0) metaLine.textContent = parts.join(" · ");
 
-async function carregar(city: string, days: number): Promise<void> {
-  if (city === "") return;
-  const info = meta.get(city);
-  if (info !== undefined) renderCabecalho(info);
+      if (homeRes.ok) {
+        const home = (await homeRes.json()) as HomeResumoLite;
+        const m = home.municipios.find((x) => x.nome === cityName);
+        const anosTxt = home.anos_comparados.length >= 3
+          ? `${home.anos_comparados[0]} a ${home.anos_comparados[home.anos_comparados.length - 1]}`
+          : "";
+        if (m) {
+          renderMetricStrip(document.getElementById("cidade-semana-kpis"), [
+            {
+              label: "Máxima média da semana",
+              value: `${fmt1(m.temp_max_media)} °C`,
+              delta: m.diferenca_temp_max !== null ? `${fmtSigned(m.diferenca_temp_max)} °C` : undefined,
+              deltaTone: (m.diferenca_temp_max ?? 0) > 0 ? "hot" : (m.diferenca_temp_max ?? 0) < 0 ? "cold" : "neutral",
+              subtext: m.temp_max_tipica !== null && anosTxt
+                ? `${fmt1(m.temp_max_tipica)} °C na mesma semana, ${anosTxt}`
+                : "Sem histórico suficiente para comparação",
+            },
+            {
+              label: "Máxima no último dia fechado",
+              value: `${fmt1(m.temp_max_ultimo_dia)} °C`,
+            },
+            {
+              label: "Chuva acumulada na semana",
+              value: `${fmt1(m.precip_semana)} mm`,
+            },
+          ]);
+        }
+      }
+    } catch {
+      // Cabeçalho permanece com fallback SSR
+    }
+  };
 
-  const [climaResp, alertasResp] = await Promise.all([
-    fetch(`/api/v1/cidades/clima?city=${encodeURIComponent(city)}&days=${days}`),
-    fetch(`/api/v1/cidades/alertas?city=${encodeURIComponent(city)}&days=${days}`),
-  ]);
-  if (!climaResp.ok || !alertasResp.ok) {
-    const status = !climaResp.ok ? climaResp.status : alertasResp.status;
-    toggle(byId("cidade-conteudo"), false);
-    setText("cidades-erro", `Erro ao carregar dados (HTTP ${status})`);
-    return;
-  }
-  toggle(byId("cidades-erro"), false);
+  const loadSeries = async () => {
+    const signal = reqCtrl.nextSignal();
+    renderSkeleton(stateEl, 2, false);
+    try {
+      const [climaRes, alertasRes] = await Promise.all([
+        fetch(`/api/v1/cidades/clima?city=${enc}&days=${days}`, { signal }),
+        fetch(`/api/v1/cidades/alertas?city=${enc}&days=${days}`, { signal }),
+      ]);
+      if (!climaRes.ok) throw new Error(`HTTP ${climaRes.status}`);
+      clearState(stateEl);
 
-  const clima = (await climaResp.json()) as ClimaResponse;
-  if (clima.resumo === null || clima.rows.length === 0) {
-    toggle(byId("cidade-conteudo"), false);
-    setText("msg-sem-dados", `Sem dados para ${city} no período de ${days} dias.`);
-    return;
-  }
-  toggle(byId("msg-sem-dados"), false);
-  toggle(byId("cidade-conteudo"), true);
+      const clima = (await climaRes.json()) as ClimaResponse;
+      const rows = clima.rows;
+      if (rows.length === 0) {
+        renderEmptyState(stateEl, "Sem registros diários fechados para este município no período.");
+        return;
+      }
 
-  renderKpis(clima.resumo);
-  renderTemp(clima.rows);
-  renderPrecip(clima.rows);
-  renderVento(clima.rows);
-  const alertaRows = ((await alertasResp.json()) as { rows: AlertaRow[] }).rows;
-  ultimoAlertas = { rows: alertaRows, city, days };
-  renderAlertas(alertaRows, city, days, alertasMax);
+      const isDark = document.documentElement.dataset.theme === "dark";
+      const datas = rows.map((r) => formatarDiaMesISO(r.date));
+
+      // Temperatura
+      setChartOption("chart-cidade-temp", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (params: { dataIndex: number }[]) => {
+            const r = rows[params[0]?.dataIndex ?? -1];
+            if (!r) return "";
+            return `<strong>${formatarDataISO(r.date)}</strong><br/>Máxima: ${fmt1(r.temp_max_c)} °C<br/>Média: ${fmt1(r.temp_avg_c)} °C<br/>Mínima: ${fmt1(r.temp_min_c)} °C`;
+          },
+        },
+        legend: { top: 0 },
+        grid: { left: 48, right: 20, top: 34, bottom: 32 },
+        xAxis: { type: "category", data: datas, boundaryGap: false },
+        yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")}°` } },
+        series: [
+          { name: "Máxima", type: "line", showSymbol: false, itemStyle: { color: isDark ? "#F0805F" : "#A8321C" }, data: rows.map((r) => r.temp_max_c) },
+          { name: "Média", type: "line", showSymbol: false, itemStyle: { color: isDark ? "#D9B44A" : "#7A5C00" }, data: rows.map((r) => r.temp_avg_c) },
+          { name: "Mínima", type: "line", showSymbol: false, itemStyle: { color: isDark ? "#7DB8DE" : "#1B5F92" }, data: rows.map((r) => r.temp_min_c) },
+        ],
+      });
+      attachChartA11y(
+        "chart-cidade-temp",
+        `Série diária de temperatura em ${cityName} nos últimos ${days} dias.`,
+        ["Data", "Máxima (°C)", "Média (°C)", "Mínima (°C)"],
+        rows.slice(-15).map((r) => [formatarDataISO(r.date), fmt1(r.temp_max_c), fmt1(r.temp_avg_c), fmt1(r.temp_min_c)]),
+      );
+
+      // Chuva
+      const chuvaSub = document.getElementById("cidade-chuva-resumo");
+      if (chuvaSub && clima.resumo) {
+        chuvaSub.textContent = `Total de ${fmt1(clima.resumo.precip_total)} mm em ${fmtInt(clima.resumo.dias_chuva)} dias com chuva (≥ 1,0 mm) de ${fmtInt(clima.resumo.dias_total)} dias.`;
+      }
+      setChartOption("chart-cidade-chuva", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (params: { dataIndex: number }[]) => {
+            const r = rows[params[0]?.dataIndex ?? -1];
+            return r ? `<strong>${formatarDataISO(r.date)}</strong><br/>Chuva: ${fmt1(r.precipitation_mm)} mm` : "";
+          },
+        },
+        grid: { left: 48, right: 20, top: 18, bottom: 32 },
+        xAxis: { type: "category", data: datas },
+        yAxis: { type: "value", min: 0, axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")} mm` } },
+        series: [{ type: "bar", itemStyle: { color: isDark ? "#7DB8DE" : "#1B5F92" }, data: rows.map((r) => r.precipitation_mm) }],
+      });
+      attachChartA11y(
+        "chart-cidade-chuva",
+        `Precipitação diária em ${cityName}.`,
+        ["Data", "Chuva (mm)"],
+        rows.slice(-15).map((r) => [formatarDataISO(r.date), fmt1(r.precipitation_mm)]),
+      );
+
+      // Vento e UV
+      setChartOption("chart-cidade-vento", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (p: { dataIndex: number }[]) => {
+            const r = rows[p[0]?.dataIndex ?? -1];
+            return r ? `<strong>${formatarDataISO(r.date)}</strong><br/>Vento máx: ${fmt1(r.wind_speed_max_kmh)} km/h` : "";
+          },
+        },
+        grid: { left: 48, right: 16, top: 16, bottom: 28 },
+        xAxis: { type: "category", data: datas },
+        yAxis: { type: "value", min: 0, axisLabel: { formatter: (v: number) => fmtInt(v) } },
+        series: [{ type: "line", showSymbol: false, itemStyle: { color: isDark ? "#7DB8DE" : "#1B5F92" }, data: rows.map((r) => r.wind_speed_max_kmh) }],
+      });
+      setChartOption("chart-cidade-uv", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (p: { dataIndex: number }[]) => {
+            const r = rows[p[0]?.dataIndex ?? -1];
+            return r ? `<strong>${formatarDataISO(r.date)}</strong><br/>UV máx: ${fmt1(r.uv_index_max)}` : "";
+          },
+        },
+        grid: { left: 40, right: 16, top: 16, bottom: 28 },
+        xAxis: { type: "category", data: datas },
+        yAxis: { type: "value", min: 0, axisLabel: { formatter: (v: number) => fmtInt(v) } },
+        series: [{ type: "bar", itemStyle: { color: isDark ? "#D9B44A" : "#7A5C00" }, data: rows.map((r) => r.uv_index_max) }],
+      });
+
+      // Alertas
+      if (alertasRes.ok) {
+        const aData = (await alertasRes.json()) as { rows: CidadeAlertaRow[] };
+        const tableEl = document.getElementById("tabela-cidade-alertas") as HTMLTableElement | null;
+        const emptyEl = document.getElementById("cidade-alertas-vazio");
+        if (tableEl) {
+          const ok = renderTable(
+            tableEl,
+            aData.rows.map((r) => ({
+              cells: [
+                formatarDataISO(r.date),
+                r.alert_type_pt,
+                { text: r.severity_pt, className: `sev-tag sev-tag--${r.severity}` },
+                fmt1(r.temp_max),
+                fmtSigned(r.anomalia),
+                fmt1(r.precip),
+                fmt1(r.vento),
+                r.uv_index_max !== null ? fmtInt(r.uv_index_max) : "—",
+              ],
+            })),
+            { onEmpty: () => renderEmptyState(emptyEl, "Nenhum alerta registrado neste período.") },
+          );
+          if (ok) clearState(emptyEl);
+        }
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl, "Não foi possível carregar os dados do município.", () => void loadSeries());
+    }
+  };
+
+  onUrlPop((params) => {
+    const d = Number(params.get("days"));
+    days = [30, 90, 180, 365].includes(d) ? d : 90;
+    periodCtrl.setValue(days);
+    void loadSeries();
+  });
+
+  void loadHeaderAndWeek();
+  void loadSeries();
 }
 
 export function initCidades(): void {
-  const select = byId<HTMLSelectElement>("filtro-municipio");
-  const diasInput = byId<HTMLInputElement>("filtro-dias");
-  if (select === null || diasInput === null) return;
-
-  // Gráficos são desenhados em containers ocultos (0px de largura); ao
-  // abrir a aba, forçar o resize para o ECharts recalcular a geometria.
-  initTabs((name) => chartFor(`chart-${name}`)?.resize());
-
-  void (async () => {
-    const resposta = await fetch("/api/v1/cidades/lista");
-    if (!resposta.ok) {
-      select.replaceChildren();
-      setText("cidades-erro", "Não foi possível carregar a lista de municípios.");
-      return;
-    }
-    const cidades = (await resposta.json()) as CidadeMeta[];
-    select.replaceChildren();
-    for (const c of cidades) {
-      meta.set(c.city_name, c);
-      const opt = document.createElement("option");
-      opt.value = c.city_name;
-      opt.textContent = c.city_name;
-      select.appendChild(opt);
-    }
-    // Combobox pesquisável (spec 020) — depois de popular, antes do 1º
-    // carregar(). `select.value` (1ª opção) segue válido; o listener de
-    // `change` em initCidades continua disparando.
-    enhanceCitySelect(select);
-    if (cidades.length > 0) void carregar(select.value, clampDias(diasInput.value));
-  })();
-
-  const rerender = (): void => void carregar(select.value, clampDias(diasInput.value));
-  // Trocar de município é uma lista de alertas nova — volta pra 10. Mexer só
-  // no nº de dias mantém quantas linhas o usuário já revelou (spec 018).
-  select.addEventListener("change", () => {
-    alertasMax = ALERTAS_PAGE;
-    rerender();
-  });
-  diasInput.addEventListener("change", rerender);
-
-  const btnMais = byId<HTMLButtonElement>("btn-mais-alertas");
-  btnMais?.addEventListener("click", () => {
-    alertasMax += ALERTAS_PAGE;
-    if (ultimoAlertas !== null) {
-      renderAlertas(ultimoAlertas.rows, ultimoAlertas.city, ultimoAlertas.days, alertasMax);
-    }
-  });
+  const cityName = document.body.dataset.cityName;
+  if (cityName && cityName !== "") {
+    initDetail(cityName);
+  } else {
+    initIndex();
+  }
 }

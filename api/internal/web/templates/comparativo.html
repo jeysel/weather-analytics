@@ -1,97 +1,99 @@
-{{ define "title" }}Análise Comparativa — Weather Analytics{{ end }}
 {{ define "content" }}
-<nav class="breadcrumb" aria-label="Trilha de navegação">
-  <a href="/">Início</a> <span aria-hidden="true">/</span> Análise Comparativa
-</nav>
+<div class="page-main">
+  <section class="page-header">
+    <p class="meta-line" id="cmp-caption">Carregando data do dia fechado…</p>
+    <h1>Comparar</h1>
+    <p class="lead">Compare até três municípios lado a lado, veja quando choveu numa macrorregião ou compare um dia aos 30 dias anteriores.</p>
+  </section>
 
-<h1 class="heading-icon">{{ icon "git-compare" 26 }}<span>Análise Comparativa</span></h1>
+  <section class="section" style="margin-top: 24px">
+    <div class="tabs" role="tablist" aria-label="Modos de comparação">
+      <button type="button" class="tab-btn" role="tab" data-tab="cidades" aria-selected="true">Até três municípios</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="chuva" aria-selected="false">Quando choveu</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="dia" aria-selected="false">Dia comparado aos 30 dias anteriores</button>
+    </div>
 
-<div class="tabs" role="tablist">
-  <button type="button" class="tab-btn" role="tab" data-tab="cidades" aria-selected="true">{{ icon "thermometer" 15 }} Comparativo de cidades</button>
-  <button type="button" class="tab-btn" role="tab" data-tab="chuva" aria-selected="false">{{ icon "cloud-rain" 15 }} Quando choveu</button>
-  <button type="button" class="tab-btn" role="tab" data-tab="historico" aria-selected="false">{{ icon "bar-chart" 15 }} Dia vs histórico</button>
+    <div id="tab-cidades" class="section" style="margin-top: 20px">
+      <div class="filter-bar">
+        <div class="filter-field">
+          <label for="cmp-a">Município A</label>
+          <select id="cmp-a" class="select"></select>
+        </div>
+        <div class="filter-field">
+          <label for="cmp-b">Município B</label>
+          <select id="cmp-b" class="select"></select>
+        </div>
+        <div class="filter-field">
+          <label for="cmp-c">Município C (opcional)</label>
+          <select id="cmp-c" class="select"><option value="">Nenhum</option></select>
+        </div>
+        <div class="filter-field">
+          <label for="cmp-metrica">Indicador</label>
+          <select id="cmp-metrica" class="select">
+            <option value="temp_max">Temperatura máxima (°C)</option>
+            <option value="temp_min">Temperatura mínima (°C)</option>
+            <option value="temp_avg">Temperatura média (°C)</option>
+            <option value="precip">Precipitação (mm)</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label>Período</label>
+          <div id="cmp-periodo"></div>
+        </div>
+      </div>
+
+      <div id="cmp-cidades-state" class="section" hidden></div>
+      <div id="chart-cmp-cidades" class="chart-box" style="margin-top: 20px"></div>
+
+      <h2 style="margin-top: 32px">Resumo do período</h2>
+      <div class="table-wrap" style="margin-top: 12px">
+        <table class="data-table" id="tabela-cmp-resumo">
+          <thead>
+            <tr>
+              <th>Município</th>
+              <th class="col-num">Mínimo</th>
+              <th class="col-num">Média</th>
+              <th class="col-num">Máximo</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="tab-chuva" class="section" style="margin-top: 20px" hidden>
+      <div class="filter-bar">
+        <div class="filter-field">
+          <label for="cmp-meso">Macrorregião</label>
+          <select id="cmp-meso" class="select"></select>
+        </div>
+        <div class="filter-field">
+          <label>Período</label>
+          <div id="cmp-chuva-periodo"></div>
+        </div>
+      </div>
+      <div id="cmp-chuva-state" class="section" hidden></div>
+      <p class="caption" id="cmp-chuva-sub" style="margin: 14px 0 10px">Precipitação diária acumulada por município, em mm.</p>
+      <div id="chart-cmp-chuva" class="chart-box chart-box--tall"></div>
+    </div>
+
+    <div id="tab-dia" class="section" style="margin-top: 20px" hidden>
+      <div class="filter-bar">
+        <div class="filter-field">
+          <label for="cmp-dia-cidade">Município</label>
+          <select id="cmp-dia-cidade" class="select"></select>
+        </div>
+        <div class="filter-field">
+          <label for="cmp-dia-data">Dia fechado</label>
+          <select id="cmp-dia-data" class="select"></select>
+        </div>
+      </div>
+      <div id="cmp-dia-state" class="section" hidden></div>
+      <div id="cmp-dia-kpis" class="kpi-strip" style="margin-top: 20px"></div>
+      <h2 style="margin-top: 28px">Temperatura por hora (hora local)</h2>
+      <p class="caption" style="margin: 6px 0 12px">Linha cheia: dia escolhido. Linha tracejada: média dos 30 dias anteriores.</p>
+      <div id="chart-cmp-dia" class="chart-box"></div>
+    </div>
+  </section>
 </div>
-
-<section id="tab-cidades" class="tab-panel" role="tabpanel" aria-label="Comparativo de Cidades">
-  <h2>Série temporal comparativa entre municípios</h2>
-  <form class="filter-bar" id="cidades-filtros" autocomplete="off">
-    <div class="filter-field">
-      <label for="cmp-cidade-a">Cidade A</label>
-      <select id="cmp-cidade-a"></select>
-    </div>
-    <div class="filter-field">
-      <label for="cmp-cidade-b">Cidade B</label>
-      <select id="cmp-cidade-b"></select>
-    </div>
-    <div class="filter-field">
-      <label for="cmp-cidade-c">Cidade C (opcional)</label>
-      <select id="cmp-cidade-c"><option value="—">—</option></select>
-    </div>
-    <div class="filter-field">
-      <label for="cmp-metrica">Métrica</label>
-      <select id="cmp-metrica">
-        <option value="temp_max">Temp Máxima</option>
-        <option value="temp_min">Temp Mínima</option>
-        <option value="temp_avg">Temp Média</option>
-        <option value="precip">Precipitação Diária</option>
-      </select>
-    </div>
-    <div class="filter-field">
-      <label for="cmp-dias">Dias</label>
-      <input type="number" id="cmp-dias" min="7" max="180" step="7" value="30" />
-    </div>
-  </form>
-  <p id="msg-cidades-vazio" hidden>Sem dados para o período selecionado.</p>
-  <div id="chart-cidades" class="chart" style="width: 100%; height: 420px"></div>
-  <div class="data-table">
-    <table id="tabela-resumo" hidden>
-      <thead><tr><th>Cidade</th><th class="col-num">Mínimo</th><th class="col-num">Máximo</th><th class="col-num">Média</th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </div>
-</section>
-
-<section id="tab-chuva" class="tab-panel" role="tabpanel" aria-label="Quando Choveu" hidden>
-  <h2>Intensidade de chuva diária por município</h2>
-  <form class="filter-bar" id="chuva-filtros" autocomplete="off">
-    <div class="filter-field">
-      <label for="cmp-meso">Macrorregião</label>
-      <select id="cmp-meso"></select>
-    </div>
-    <div class="filter-field">
-      <label for="cmp-chuva-dias">Dias</label>
-      <input type="number" id="cmp-chuva-dias" min="14" max="60" step="7" value="30" />
-    </div>
-  </form>
-  <p id="msg-chuva-vazio" hidden></p>
-  <div id="chart-chuva" class="chart chart--heavy" style="width: 100%; height: 320px"></div>
-  <p class="chart-mobile-note">Este gráfico tem melhor visualização em uma tela maior. Acesse por um computador para ver o mapa de calor completo.</p>
-  <p class="page-caption">
-    Branco = seco (0 mm) · Azul claro = leve (&lt; 5 mm) · Azul = moderado (5–20 mm) ·
-    Azul escuro = forte (20–50 mm) · Roxo = extremo (&gt; 50 mm)
-  </p>
-</section>
-
-<section id="tab-historico" class="tab-panel" role="tabpanel" aria-label="Dia vs Histórico" hidden>
-  <h2>Perfil horário: dia selecionado vs média dos 30 dias anteriores</h2>
-  <form class="filter-bar" id="historico-filtros" autocomplete="off">
-    <div class="filter-field">
-      <label for="cmp-hist-cidade">Município</label>
-      <select id="cmp-hist-cidade"></select>
-    </div>
-    <div class="filter-field">
-      <label for="cmp-hist-data">Data de referência</label>
-      <select id="cmp-hist-data"></select>
-    </div>
-  </form>
-  <p id="msg-hist-sem-cidade" hidden></p>
-  <p id="msg-hist-sem-data" hidden></p>
-  <div id="chart-hist-temp" class="chart" style="width: 100%; height: 380px"></div>
-  <div id="chart-hist-umidade" class="chart" style="width: 100%; height: 340px"></div>
-  <div class="kpi-row" id="hist-deltas" hidden>
-    <div class="kpi"><span class="kpi-label">Desvio médio do dia</span><span class="kpi-value" id="delta-medio">—</span></div>
-    <div class="kpi"><span class="kpi-label">Hora mais quente vs histórico</span><span class="kpi-value" id="delta-max">—</span></div>
-    <div class="kpi"><span class="kpi-label">Hora mais fria vs histórico</span><span class="kpi-value" id="delta-min">—</span></div>
-  </div>
-</section>
 {{ end }}

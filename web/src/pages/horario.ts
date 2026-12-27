@@ -1,31 +1,22 @@
-// Página Horário (spec 010) — "Padrão Horário".
-//
-// 3 abas lendo /api/v1/horario/*:
-//   - Temperatura & Umidade: 2 linhas, 2 eixos Y   (endpoint /serie)
-//   - Vento & Chuva:         barra + linha, 2 eixos Y (mesmo /serie)
-//   - Padrão 24h:            2 linhas + 1 barra, 3 eixos Y (endpoint /padrao-24h)
-//
-// SSR entrega só o esqueleto (horario.html); tudo aqui é client-side.
+// Página Horário — abre em Florianópolis, gráficos alinhados (sem eixo duplo), hora local explícita (spec 043).
 
-import { echarts } from "../charts";
-
-import { fmt1, formatarDataISO } from "../format";
-import { renderTable, type RowDef } from "../table";
-import { byId, chartFor, clearChart, setText, toggle } from "../ui";
+import { attachChartA11y, setChartOption } from "../charts";
+import { renderMetricStrip } from "../components/metric-comparison";
+import { setPageMetaDate } from "../components/page-header";
+import { mountPeriodControl } from "../components/period-control";
+import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { downloadCSV, renderTable, type RowDef } from "../components/table";
+import { initTabs } from "../components/tabs";
+import { fmt1, fmtInt, formatarDataISO, formatarDiaMesISO } from "../format";
+import { createRequestController, isAbortError, onUrlPop, readUrlParams, syncUrlParams } from "../url-state";
 
 interface SerieRow {
-  observed_at: string;
+  observed_at: string; // "2026-01-31T13:00:00" (hora local, sem Z)
   temperature_c: number | null;
   relative_humidity_pct: number | null;
   wind_speed_kmh: number | null;
   precipitation_mm: number | null;
 }
-
-interface SerieResponse {
-  max_date: string | null;
-  rows: SerieRow[];
-}
-
 interface Padrao24hRow {
   hour: number;
   avg_temp: number | null;
@@ -33,343 +24,280 @@ interface Padrao24hRow {
   avg_wind: number | null;
   avg_precip_dia: number | null;
 }
-
-interface Padrao24hResponse {
-  rows: Padrao24hRow[];
-}
-
-interface ExtremoHorario {
-  indicador: string;
-  valor: number | null;
-  quando: string | null;
-}
-
-interface DiaHorario {
-  date: string | null;
-  temp_min: number | null;
-  temp_avg: number | null;
-  temp_max: number | null;
-  humidity_avg: number | null;
-  precip_total: number | null;
-  wind_max: number | null;
-}
-
 interface RelHorarioResponse {
-  extremos: ExtremoHorario[];
-  dias: DiaHorario[];
-  total: DiaHorario | null;
+  max_date: string | null;
+  extremos: { indicador: string; valor: number | null; quando: string | null }[];
+  dias: {
+    date: string | null;
+    temp_min: number | null;
+    temp_avg: number | null;
+    temp_max: number | null;
+    humidity_avg: number | null;
+    precip_total: number | null;
+    wind_max: number | null;
+  }[];
+  total: {
+    temp_min: number | null;
+    temp_avg: number | null;
+    temp_max: number | null;
+    humidity_avg: number | null;
+    precip_total: number | null;
+    wind_max: number | null;
+  } | null;
 }
 
-const CHART_IDS = ["chart-serie", "chart-vento", "chart-padrao"] as const;
-
-const tooltipValor = (value: unknown): string =>
-  fmt1(typeof value === "number" ? value : Number(value));
-
-// ── Abas ────────────────────────────────────────────────────────────────────
-function initTabs(): void {
-  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".tab-btn"));
-  for (const btn of buttons) {
-    btn.addEventListener("click", () => {
-      const target = btn.dataset.tab;
-      if (target === undefined) return;
-      for (const other of buttons) {
-        other.setAttribute("aria-selected", String(other === btn));
-      }
-      for (const name of ["serie", "vento", "padrao", "resumo"]) {
-        toggle(byId(`tab-${name}`), name === target);
-      }
-      const container = document.getElementById(`chart-${target}`);
-      if (container !== null) echarts.getInstanceByDom(container)?.resize();
-    });
-  }
-}
-
-// ── Municípios ──────────────────────────────────────────────────────────────
-async function popularMunicipios(select: HTMLSelectElement): Promise<void> {
-  const resposta = await fetch("/api/v1/horario/cidades");
-  if (!resposta.ok) {
-    const opt = document.createElement("option");
-    opt.disabled = true;
-    opt.textContent = `Erro ao carregar municípios (HTTP ${resposta.status})`;
-    select.appendChild(opt);
-    return;
-  }
-  const cidades = (await resposta.json()) as string[];
-  for (const cidade of cidades) {
-    const opt = document.createElement("option");
-    opt.value = cidade;
-    opt.textContent = cidade;
-    select.appendChild(opt);
-  }
-}
-
-// ── Gráficos ────────────────────────────────────────────────────────────────
-function renderSerie(rows: SerieRow[]): void {
-  const chart = chartFor("chart-serie");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    toggle(byId("msg-serie-vazia"), true);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-serie-vazia"), false);
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", valueFormatter: tooltipValor },
-      legend: { top: 0 },
-      grid: { left: 52, right: 60, top: 36, bottom: 32 },
-      xAxis: { type: "time" },
-      yAxis: [
-        { type: "value", name: "°C" },
-        { type: "value", name: "%", min: 0, max: 105, position: "right" },
-      ],
-      series: [
-        {
-          name: "Temperatura (°C)",
-          type: "line",
-          showSymbol: false,
-          data: rows.map((r) => [r.observed_at, r.temperature_c]),
-        },
-        {
-          name: "Umidade (%)",
-          type: "line",
-          showSymbol: false,
-          yAxisIndex: 1,
-          data: rows.map((r) => [r.observed_at, r.relative_humidity_pct]),
-        },
-      ],
-    },
-    true,
-  );
-}
-
-function renderVento(rows: SerieRow[]): void {
-  const chart = chartFor("chart-vento");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    toggle(byId("msg-vento-vazia"), true);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-vento-vazia"), false);
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", valueFormatter: tooltipValor },
-      legend: { top: 0 },
-      grid: { left: 52, right: 60, top: 36, bottom: 32 },
-      xAxis: { type: "time" },
-      yAxis: [
-        { type: "value", name: "mm" },
-        { type: "value", name: "km/h", position: "right" },
-      ],
-      series: [
-        {
-          name: "Precipitação (mm)",
-          type: "bar",
-          data: rows.map((r) => [r.observed_at, r.precipitation_mm]),
-        },
-        {
-          name: "Vento (km/h)",
-          type: "line",
-          showSymbol: false,
-          yAxisIndex: 1,
-          data: rows.map((r) => [r.observed_at, r.wind_speed_kmh]),
-        },
-      ],
-    },
-    true,
-  );
-}
-
-function renderPadrao(rows: Padrao24hRow[], days: number): void {
-  const chart = chartFor("chart-padrao");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    toggle(byId("msg-padrao-vazio"), true);
-    toggle(byId("padrao-caption"), false);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-padrao-vazio"), false);
-  const horas = rows.map((r) => `${String(r.hour).padStart(2, "0")}h`);
-  // 2 painéis sincronizados (substitui o gráfico sobrecarregado de 3 eixos Y):
-  // cima: Temperatura (°C) + Umidade (%); baixo: Precipitação (mm/dia) + Vento (km/h).
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", valueFormatter: tooltipValor },
-      axisPointer: { link: [{ xAxisIndex: "all" }] },
-      legend: { top: 0 },
-      grid: [
-        { left: 56, right: 60, top: 40, height: "34%" },
-        { left: 56, right: 60, top: "56%", height: "32%" },
-      ],
-      xAxis: [
-        { type: "category", data: horas, gridIndex: 0, axisLabel: { show: false } },
-        { type: "category", name: "Hora", data: horas, gridIndex: 1 },
-      ],
-      yAxis: [
-        { type: "value", name: "°C", gridIndex: 0 },
-        { type: "value", name: "%", min: 0, max: 105, position: "right", gridIndex: 0 },
-        { type: "value", name: "mm/dia", gridIndex: 1 },
-        { type: "value", name: "km/h", position: "right", gridIndex: 1 },
-      ],
-      series: [
-        {
-          name: "Temperatura média (°C)",
-          type: "line",
-          xAxisIndex: 0,
-          yAxisIndex: 0,
-          data: rows.map((r) => r.avg_temp),
-        },
-        {
-          name: "Umidade média (%)",
-          type: "line",
-          xAxisIndex: 0,
-          yAxisIndex: 1,
-          data: rows.map((r) => r.avg_humidity),
-        },
-        {
-          name: "Precip média (mm/dia)",
-          type: "bar",
-          xAxisIndex: 1,
-          yAxisIndex: 2,
-          data: rows.map((r) => r.avg_precip_dia),
-        },
-        {
-          name: "Vento médio (km/h)",
-          type: "line",
-          xAxisIndex: 1,
-          yAxisIndex: 3,
-          data: rows.map((r) => r.avg_wind),
-        },
-      ],
-    },
-    true,
-  );
-  setText("padrao-caption", `Médias calculadas sobre ${days} dias de dados horários.`);
-}
-
-function renderResumoTabular(rel: RelHorarioResponse | null): void {
-  const tabExt = byId<HTMLTableElement>("tabela-horario-extremos");
-  const tabDias = byId<HTMLTableElement>("tabela-horario-dias");
-  if (tabExt === null || tabDias === null) return;
-  if (rel === null || (rel.extremos.length === 0 && rel.dias.length === 0)) {
-    tabExt.hidden = true;
-    tabDias.hidden = true;
-    toggle(byId("msg-resumo-vazio"), true);
-    return;
-  }
-  toggle(byId("msg-resumo-vazio"), false);
-
-  renderTable(
-    tabExt,
-    rel.extremos.map((e) => ({
-      cells: [e.indicador, fmt1(e.valor), e.quando ?? "—"],
-    })),
-  );
-
-  const linhasDias: RowDef[] = rel.dias.map((d) => ({
-    cells: [
-      d.date !== null ? formatarDataISO(d.date) : "—",
-      fmt1(d.temp_min),
-      fmt1(d.temp_avg),
-      fmt1(d.temp_max),
-      fmt1(d.humidity_avg),
-      fmt1(d.precip_total),
-      fmt1(d.wind_max),
-    ],
-  }));
-  if (rel.total !== null) {
-    linhasDias.push({
-      variant: "total",
-      cells: [
-        "Total / Média",
-        fmt1(rel.total.temp_min),
-        fmt1(rel.total.temp_avg),
-        fmt1(rel.total.temp_max),
-        fmt1(rel.total.humidity_avg),
-        fmt1(rel.total.precip_total),
-        fmt1(rel.total.wind_max),
-      ],
-    });
-  }
-  renderTable(tabDias, linhasDias);
-}
-
-// ── Orquestração ────────────────────────────────────────────────────────────
-function clampDias(raw: string): number {
-  const n = Number.parseInt(raw, 10);
-  if (Number.isNaN(n)) return 7;
-  return Math.min(30, Math.max(3, n));
-}
-
-function limparTudo(): void {
-  for (const id of CHART_IDS) clearChart(id);
-  for (const id of ["msg-serie-vazia", "msg-vento-vazia", "msg-padrao-vazio", "padrao-caption"]) {
-    toggle(byId(id), false);
-  }
-}
-
-async function carregar(city: string, days: number): Promise<void> {
-  if (city === "") {
-    toggle(byId("msg-sem-municipio"), true);
-    toggle(byId("msg-sem-cidade"), false);
-    toggle(byId("horario-subtitulo"), false);
-    toggle(byId("horario-caption"), false);
-    limparTudo();
-    return;
-  }
-  toggle(byId("msg-sem-municipio"), false);
-
-  const params = new URLSearchParams({ city, days: String(days) });
-  const [serieResp, padraoResp, relResp] = await Promise.all([
-    fetch(`/api/v1/horario/serie?${params.toString()}`),
-    fetch(`/api/v1/horario/padrao-24h?${params.toString()}`),
-    fetch(`/api/v1/relatorio-horario/dados?${params.toString()}`),
-  ]);
-
-  if (!serieResp.ok || !padraoResp.ok) {
-    const status = !serieResp.ok ? serieResp.status : padraoResp.status;
-    toggle(byId("msg-sem-cidade"), false);
-    setText("horario-subtitulo", `Erro ao carregar dados (HTTP ${status})`);
-    toggle(byId("horario-caption"), false);
-    limparTudo();
-    return;
-  }
-
-  const serie = (await serieResp.json()) as SerieResponse;
-  const padrao = (await padraoResp.json()) as Padrao24hResponse;
-  const rel = relResp.ok ? ((await relResp.json()) as RelHorarioResponse) : null;
-
-  if (serie.max_date === null) {
-    toggle(byId("msg-sem-cidade"), true);
-    toggle(byId("horario-subtitulo"), false);
-    toggle(byId("horario-caption"), false);
-    limparTudo();
-    return;
-  }
-  toggle(byId("msg-sem-cidade"), false);
-
-  setText("horario-subtitulo", `${city} — últimos ${days} dias`);
-  setText("horario-caption", `Dados disponíveis até ${formatarDataISO(serie.max_date)}`);
-
-  renderSerie(serie.rows);
-  renderVento(serie.rows);
-  renderPadrao(padrao.rows, days);
-  renderResumoTabular(rel);
+function fmtLocalObs(obs: string): string {
+  const [datePart, timePart] = obs.split("T");
+  if (!datePart || !timePart) return obs;
+  return `${formatarDiaMesISO(datePart)} ${timePart.slice(0, 5)}`;
 }
 
 export function initHorario(): void {
-  const select = byId<HTMLSelectElement>("filtro-municipio");
-  const diasInput = byId<HTMLInputElement>("filtro-dias");
-  if (select === null || diasInput === null) return;
+  const select = document.getElementById("horario-cidade") as HTMLSelectElement | null;
+  const stateEl = document.getElementById("horario-state");
+  const csvBtn = document.getElementById("horario-csv-btn") as HTMLButtonElement | null;
+  const reqCtrl = createRequestController();
 
-  initTabs();
-  void popularMunicipios(select);
+  const initial = readUrlParams();
+  let city = initial.get("city") || "Florianópolis";
+  let days = [3, 7, 14, 30].includes(Number(initial.get("days"))) ? Number(initial.get("days")) : 7;
+  let lastRel: RelHorarioResponse | null = null;
 
-  const rerender = (): void => {
-    void carregar(select.value, clampDias(diasInput.value));
+  initTabs(document, () => {
+    window.dispatchEvent(new Event("resize"));
+  });
+
+  const periodCtrl = mountPeriodControl(document.getElementById("horario-periodo"), {
+    options: [3, 7, 14, 30],
+    initial: days,
+    onChange: (d) => {
+      days = d;
+      syncUrlParams({ city, days: String(days) }, "push");
+      void loadAll();
+    },
+  });
+
+  csvBtn?.addEventListener("click", () => {
+    if (!lastRel) return;
+    downloadCSV(
+      ["Data", "Mín (°C)", "Média (°C)", "Máx (°C)", "Umid. média (%)", "Chuva (mm)", "Vento máx (km/h)"],
+      lastRel.dias.map((d) => [
+        formatarDataISO(d.date),
+        d.temp_min,
+        d.temp_avg,
+        d.temp_max,
+        d.humidity_avg,
+        d.precip_total,
+        d.wind_max,
+      ]),
+      `weather-analytics-horario-${days}d.csv`,
+    );
+  });
+
+  const loadAll = async () => {
+    const signal = reqCtrl.nextSignal();
+    renderSkeleton(stateEl, 2, false);
+    const enc = encodeURIComponent(city);
+    try {
+      const [serieRes, padraoRes, relRes] = await Promise.all([
+        fetch(`/api/v1/horario/serie?city=${enc}&days=${days}`, { signal }),
+        fetch(`/api/v1/horario/padrao-24h?city=${enc}&days=${days}`, { signal }),
+        fetch(`/api/v1/relatorio-horario/dados?city=${enc}&days=${days}`, { signal }),
+      ]);
+      if (!serieRes.ok) throw new Error(`HTTP ${serieRes.status}`);
+      clearState(stateEl);
+
+      const serie = (await serieRes.json()) as { max_date: string | null; rows: SerieRow[] };
+      setPageMetaDate("horario-caption", serie.max_date);
+
+      if (serie.rows.length === 0) {
+        renderEmptyState(stateEl, "Sem dados horários fechados para este município no período.");
+        return;
+      }
+
+      const isDark = document.documentElement.dataset.theme === "dark";
+      const labels = serie.rows.map((r) => fmtLocalObs(r.observed_at));
+
+      // Dois gráficos alinhados (Temperatura e Umidade), sem eixo duplo!
+      setChartOption("chart-horario-temp", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (p: { dataIndex: number }[]) => {
+            const r = serie.rows[p[0]?.dataIndex ?? -1];
+            return r ? `<strong>${fmtLocalObs(r.observed_at)} (hora local)</strong><br/>Temperatura: ${fmt1(r.temperature_c)} °C` : "";
+          },
+        },
+        grid: { left: 52, right: 20, top: 16, bottom: 28 },
+        xAxis: { type: "category", data: labels, boundaryGap: false },
+        yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")} °C` } },
+        series: [{ type: "line", showSymbol: false, itemStyle: { color: isDark ? "#F0805F" : "#A8321C" }, data: serie.rows.map((r) => r.temperature_c) }],
+      });
+      attachChartA11y(
+        "chart-horario-temp",
+        `Temperatura horária em ${city} (hora local).`,
+        ["Data e hora local", "Temperatura (°C)"],
+        serie.rows.slice(-24).map((r) => [fmtLocalObs(r.observed_at), fmt1(r.temperature_c)]),
+      );
+
+      setChartOption("chart-horario-umid", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (p: { dataIndex: number }[]) => {
+            const r = serie.rows[p[0]?.dataIndex ?? -1];
+            return r ? `<strong>${fmtLocalObs(r.observed_at)} (hora local)</strong><br/>Umidade: ${fmt1(r.relative_humidity_pct)} %` : "";
+          },
+        },
+        grid: { left: 52, right: 20, top: 16, bottom: 28 },
+        xAxis: { type: "category", data: labels, boundaryGap: false },
+        yAxis: { type: "value", min: 0, max: 100, axisLabel: { formatter: (v: number) => `${fmtInt(v)}%` } },
+        series: [{ type: "line", showSymbol: false, itemStyle: { color: isDark ? "#7DB8DE" : "#1B5F92" }, data: serie.rows.map((r) => r.relative_humidity_pct) }],
+      });
+
+      // Vento e Chuva alinhados
+      setChartOption("chart-horario-chuva", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (p: { dataIndex: number }[]) => {
+            const r = serie.rows[p[0]?.dataIndex ?? -1];
+            return r ? `<strong>${fmtLocalObs(r.observed_at)} (hora local)</strong><br/>Chuva: ${fmt1(r.precipitation_mm)} mm` : "";
+          },
+        },
+        grid: { left: 52, right: 20, top: 16, bottom: 28 },
+        xAxis: { type: "category", data: labels },
+        yAxis: { type: "value", min: 0, axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")} mm` } },
+        series: [{ type: "bar", itemStyle: { color: isDark ? "#7DB8DE" : "#1B5F92" }, data: serie.rows.map((r) => r.precipitation_mm) }],
+      });
+
+      setChartOption("chart-horario-vento", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (p: { dataIndex: number }[]) => {
+            const r = serie.rows[p[0]?.dataIndex ?? -1];
+            return r ? `<strong>${fmtLocalObs(r.observed_at)} (hora local)</strong><br/>Vento: ${fmt1(r.wind_speed_kmh)} km/h` : "";
+          },
+        },
+        grid: { left: 52, right: 20, top: 16, bottom: 28 },
+        xAxis: { type: "category", data: labels, boundaryGap: false },
+        yAxis: { type: "value", min: 0, axisLabel: { formatter: (v: number) => `${fmtInt(v)} km/h` } },
+        series: [{ type: "line", showSymbol: false, itemStyle: { color: isDark ? "#D9B44A" : "#7A5C00" }, data: serie.rows.map((r) => r.wind_speed_kmh) }],
+      });
+
+      // Padrão 24h
+      if (padraoRes.ok) {
+        const pad = (await padraoRes.json()) as { rows: Padrao24hRow[] };
+        const horas = pad.rows.map((r) => `${String(r.hour).padStart(2, "0")}h`);
+        setChartOption("chart-horario-padrao-temp", {
+          tooltip: {
+            trigger: "axis",
+            formatter: (p: { dataIndex: number }[]) => {
+              const r = pad.rows[p[0]?.dataIndex ?? -1];
+              return r ? `<strong>${String(r.hour).padStart(2, "0")}h (hora local)</strong><br/>Temp. média: ${fmt1(r.avg_temp)} °C` : "";
+            },
+          },
+          grid: { left: 52, right: 20, top: 16, bottom: 28 },
+          xAxis: { type: "category", data: horas, boundaryGap: false },
+          yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")} °C` } },
+          series: [{ type: "line", itemStyle: { color: isDark ? "#F0805F" : "#A8321C" }, data: pad.rows.map((r) => r.avg_temp) }],
+        });
+        setChartOption("chart-horario-padrao-umid", {
+          tooltip: {
+            trigger: "axis",
+            formatter: (p: { dataIndex: number }[]) => {
+              const r = pad.rows[p[0]?.dataIndex ?? -1];
+              return r ? `<strong>${String(r.hour).padStart(2, "0")}h (hora local)</strong><br/>Umidade média: ${fmt1(r.avg_humidity)} %` : "";
+            },
+          },
+          grid: { left: 52, right: 20, top: 16, bottom: 28 },
+          xAxis: { type: "category", data: horas, boundaryGap: false },
+          yAxis: { type: "value", min: 0, max: 100, axisLabel: { formatter: (v: number) => `${fmtInt(v)}%` } },
+          series: [{ type: "line", itemStyle: { color: isDark ? "#7DB8DE" : "#1B5F92" }, data: pad.rows.map((r) => r.avg_humidity) }],
+        });
+      }
+
+      // Resumo & extremos
+      if (relRes.ok) {
+        const rel = (await relRes.json()) as RelHorarioResponse;
+        lastRel = rel;
+        renderMetricStrip(
+          document.getElementById("horario-extremos"),
+          rel.extremos.map((e) => ({
+            label: e.indicador,
+            value: fmt1(e.valor),
+            subtext: e.quando ? `${e.quando} (hora local)` : "—",
+          })),
+        );
+        const tbl = document.getElementById("tabela-horario-dias") as HTMLTableElement | null;
+        if (tbl) {
+          const rows: RowDef[] = rel.dias.map((d) => ({
+            cells: [
+              formatarDataISO(d.date),
+              fmt1(d.temp_min),
+              fmt1(d.temp_avg),
+              fmt1(d.temp_max),
+              fmt1(d.humidity_avg),
+              fmt1(d.precip_total),
+              fmt1(d.wind_max),
+            ],
+          }));
+          if (rel.total) {
+            rows.push({
+              variant: "total",
+              cells: [
+                "Período total",
+                fmt1(rel.total.temp_min),
+                fmt1(rel.total.temp_avg),
+                fmt1(rel.total.temp_max),
+                fmt1(rel.total.humidity_avg),
+                fmt1(rel.total.precip_total),
+                fmt1(rel.total.wind_max),
+              ],
+            });
+          }
+          const ok = renderTable(tbl, rows);
+          if (csvBtn) csvBtn.hidden = !ok;
+        }
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl, "Não foi possível carregar os dados horários.", () => void loadAll());
+    }
   };
-  select.addEventListener("change", rerender);
-  diasInput.addEventListener("change", rerender);
+
+  void fetch("/api/v1/horario/cidades")
+    .then((r) => (r.ok ? r.json() : []))
+    .then((cidades: string[]) => {
+      if (select === null) return;
+      select.replaceChildren();
+      for (const c of cidades) {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        select.appendChild(opt);
+      }
+      if (cidades.includes(city)) {
+        select.value = city;
+      } else if (cidades.includes("Florianópolis")) {
+        city = "Florianópolis";
+        select.value = city;
+      } else if (cidades[0]) {
+        city = cidades[0];
+        select.value = city;
+      }
+      void loadAll();
+    });
+
+  select?.addEventListener("change", () => {
+    city = select.value;
+    syncUrlParams({ city, days: String(days) }, "push");
+    void loadAll();
+  });
+
+  onUrlPop((params) => {
+    city = params.get("city") || "Florianópolis";
+    const d = Number(params.get("days"));
+    days = [3, 7, 14, 30].includes(d) ? d : 7;
+    if (select && [...select.options].some((o) => o.value === city)) select.value = city;
+    periodCtrl.setValue(days);
+    void loadAll();
+  });
 }

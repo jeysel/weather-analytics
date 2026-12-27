@@ -1,17 +1,15 @@
-// Página Comparativo / "Análise Comparativa" (spec 012) —
-// migração de streamlit/pages/6_Comparativo.py.
-//
-// 3 abas independentes, filtros NO CORPO de cada aba:
-//   1. Comparativo de Cidades -> /api/v1/comparativo/cidades-serie
-//   2. Quando Choveu          -> /api/v1/comparativo/chuva-heatmap
-//   3. Dia vs Histórico       -> /api/v1/comparativo/datas-disponiveis + /dia-vs-historico
-//
-// Listas de referência: /api/v1/ref/cidades e /api/v1/ref/mesorregioes (spec 014).
+// Página Comparar (/comparativo) — 3 cidades nas cores A/B/C com rótulo direto, Quando choveu e Dia vs 30d (spec 043).
 
-import { enhanceCitySelect } from "../citypicker";
-import { fmt1, fmtSigned, formatarDataISO } from "../format";
-import { renderTable } from "../table";
-import { byId, chartFor, initTabs, setText, toggle } from "../ui";
+import { attachChartA11y, clearChart, setChartOption } from "../charts";
+import { renderMetricStrip } from "../components/metric-comparison";
+import { setPageMetaDate } from "../components/page-header";
+import { mountPeriodControl } from "../components/period-control";
+import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { renderTable } from "../components/table";
+import { initTabs } from "../components/tabs";
+import { fmt1, fmtSigned, formatarDataISO, formatarDiaMesISO, slugifyCity } from "../format";
+import { RAIN_SCALE } from "../labels";
+import { createRequestController, isAbortError, onUrlPop, readUrlParams, syncUrlParams } from "../url-state";
 
 interface SerieRow {
   date: string;
@@ -29,380 +27,390 @@ interface ChuvaRow {
   city_name: string;
   precipitation_mm: number | null;
 }
-interface PerfilHora {
-  hour: number;
-  temp: number | null;
-  humidity: number | null;
-}
-interface HistHora {
-  hour: number;
-  avg_temp: number | null;
-  avg_humidity: number | null;
-}
-interface DiaVsHistorico {
-  atual: PerfilHora[];
-  historico: HistHora[];
+interface DiaVsHistResponse {
+  atual: { hour: number; temp: number | null; humidity: number | null }[];
+  historico: { hour: number; avg_temp: number | null; avg_humidity: number | null }[];
   desvio: { medio: number | null; maximo: number | null; minimo: number | null } | null;
 }
 
-const METRIC_LABEL: Record<string, string> = {
-  temp_max: "Temperatura Máxima (°C)",
-  temp_min: "Temperatura Mínima (°C)",
-  temp_avg: "Temperatura Média (°C)",
-  precip: "Precipitação (mm)",
-};
-
-async function fetchLista(url: string): Promise<string[]> {
-  const resposta = await fetch(url);
-  return resposta.ok ? ((await resposta.json()) as string[]) : [];
-}
-
-function preencher(select: HTMLSelectElement, valores: string[], manterPrimeiro = false): void {
-  if (!manterPrimeiro) select.replaceChildren();
-  for (const v of valores) {
-    const opt = document.createElement("option");
-    opt.value = v;
-    opt.textContent = v;
-    select.appendChild(opt);
-  }
-}
-
-function selecionarSePresente(select: HTMLSelectElement, valor: string): void {
-  if ([...select.options].some((o) => o.value === valor)) select.value = valor;
-}
-
-// ══ Aba 1 — Comparativo de Cidades ═════════════════════════════════════════
-function renderSerie(rows: SerieRow[], ylabel: string): void {
-  const chart = chartFor("chart-cidades");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    toggle(byId("msg-cidades-vazio"), true);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-cidades-vazio"), false);
-  const datas = [...new Set(rows.map((r) => r.date))].sort();
-  const cidades = [...new Set(rows.map((r) => r.city_name))];
-  const porCidade = new Map<string, Map<string, number | null>>();
-  for (const r of rows) {
-    let m = porCidade.get(r.city_name);
-    if (m === undefined) {
-      m = new Map();
-      porCidade.set(r.city_name, m);
-    }
-    m.set(r.date, r.valor);
-  }
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", valueFormatter: (v: unknown) => fmt1(Number(v)) },
-      legend: { top: 0 },
-      grid: { left: 52, right: 16, top: 40, bottom: 32 },
-      xAxis: { type: "category", data: datas.map(formatarDataISO) },
-      yAxis: { type: "value", name: ylabel },
-      series: cidades.map((c) => ({
-        name: c,
-        type: "line",
-        showSymbol: false,
-        data: datas.map((d) => porCidade.get(c)?.get(d) ?? null),
-      })),
-    },
-    true,
-  );
-}
-
-function renderResumo(resumo: ResumoCidade[]): void {
-  const tabela = byId<HTMLTableElement>("tabela-resumo");
-  if (tabela === null) return;
-  renderTable(
-    tabela,
-    resumo.map((r) => ({ cells: [r.city_name, fmt1(r.min), fmt1(r.max), fmt1(r.mean)] })),
-  );
-}
-
-async function carregarCidades(): Promise<void> {
-  const a = byId<HTMLSelectElement>("cmp-cidade-a");
-  const b = byId<HTMLSelectElement>("cmp-cidade-b");
-  const c = byId<HTMLSelectElement>("cmp-cidade-c");
-  const metrica = byId<HTMLSelectElement>("cmp-metrica");
-  const dias = byId<HTMLInputElement>("cmp-dias");
-  if (a === null || b === null || c === null || metrica === null || dias === null) return;
-
-  const cidades = [a.value, b.value];
-  if (c.value !== "—") cidades.push(c.value);
-  const params = new URLSearchParams();
-  for (const cid of cidades) params.append("cities", cid);
-  params.set("metric", metrica.value);
-  params.set("days", String(clamp(dias.value, 7, 180, 30)));
-
-  const resposta = await fetch(`/api/v1/comparativo/cidades-serie?${params.toString()}`);
-  if (!resposta.ok) {
-    setText("msg-cidades-vazio", `Erro ao carregar dados (HTTP ${resposta.status})`);
-    return;
-  }
-  const dados = (await resposta.json()) as { rows: SerieRow[]; resumo: ResumoCidade[] };
-  renderSerie(dados.rows, METRIC_LABEL[metrica.value] ?? "");
-  renderResumo(dados.resumo);
-}
-
-// ══ Aba 2 — Quando Choveu ══════════════════════════════════════════════════
-function renderChuva(rows: ChuvaRow[], meso: string): void {
-  const chart = chartFor("chart-chuva");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    setText("msg-chuva-vazio", `Sem dados para ${meso} no período selecionado.`);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-chuva-vazio"), false);
-  const datas = [...new Set(rows.map((r) => r.date))].sort();
-  const cidades = [...new Set(rows.map((r) => r.city_name))].sort();
-  const data = rows.map((r) => [
-    datas.indexOf(r.date),
-    cidades.indexOf(r.city_name),
-    r.precipitation_mm,
-  ]);
-  const container = byId<HTMLElement>("chart-chuva");
-  if (container !== null) container.style.height = `${Math.max(320, cidades.length * 22)}px`;
-  chart.resize();
-  chart.setOption(
-    {
-      tooltip: {
-        position: "top",
-        formatter: (p: { value: [number, number, number | null] }) =>
-          `${cidades[p.value[1]]} · ${formatarDataISO(datas[p.value[0]])}: ${fmt1(p.value[2] ?? null)} mm`,
-      },
-      grid: { left: 120, right: 16, top: 8, bottom: 70, containLabel: true },
-      xAxis: { type: "category", data: datas.map(formatarDataISO), splitArea: { show: true } },
-      yAxis: { type: "category", data: cidades, splitArea: { show: true } },
-      visualMap: {
-        type: "piecewise",
-        orient: "horizontal",
-        left: "center",
-        bottom: 0,
-        pieces: [
-          { min: 0, max: 0, label: "Seco (0 mm)", color: "#F5F5F5" },
-          { gt: 0, lte: 5, label: "Leve (< 5 mm)", color: "#B3E5FC" },
-          { gt: 5, lte: 20, label: "Moderado (5–20 mm)", color: "#0288D1" },
-          { gt: 20, lte: 50, label: "Forte (20–50 mm)", color: "#1565C0" },
-          { gt: 50, label: "Extremo (> 50 mm)", color: "#4A148C" },
-        ],
-      },
-      series: [{ type: "heatmap", data }],
-    },
-    true,
-  );
-}
-
-async function carregarChuva(): Promise<void> {
-  const meso = byId<HTMLSelectElement>("cmp-meso");
-  const dias = byId<HTMLInputElement>("cmp-chuva-dias");
-  if (meso === null || dias === null || meso.value === "") return;
-  const params = new URLSearchParams({
-    meso: meso.value,
-    days: String(clamp(dias.value, 14, 60, 30)),
-  });
-  const resposta = await fetch(`/api/v1/comparativo/chuva-heatmap?${params.toString()}`);
-  if (!resposta.ok) {
-    setText("msg-chuva-vazio", `Erro ao carregar dados (HTTP ${resposta.status})`);
-    return;
-  }
-  renderChuva(((await resposta.json()) as { rows: ChuvaRow[] }).rows, meso.value);
-}
-
-// ══ Aba 3 — Dia vs Histórico ══════════════════════════════════════════════
-function renderPerfil(
-  id: string,
-  atualNome: string,
-  atual: (number | null)[],
-  hist: (number | null)[] | null,
-  histNome: string,
-  eixo: string,
-  cor: string,
-  range?: [number, number],
-): void {
-  const chart = chartFor(id);
-  if (chart === null) return;
-  const horas = Array.from({ length: 24 }, (_, h) => h);
-  const series: Record<string, unknown>[] = [];
-  if (hist !== null) {
-    series.push({
-      name: histNome,
-      type: "line",
-      data: hist,
-      lineStyle: { type: "dashed", color: "#90A4AE" },
-      itemStyle: { color: "#90A4AE" },
-      showSymbol: false,
-    });
-  }
-  series.push({
-    name: atualNome,
-    type: "line",
-    data: atual,
-    itemStyle: { color: cor },
-    lineStyle: { color: cor, width: 3 },
-  });
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", valueFormatter: (v: unknown) => fmt1(Number(v)) },
-      legend: { top: 0 },
-      grid: { left: 48, right: 16, top: 40, bottom: 40 },
-      xAxis: { type: "category", name: "Hora do dia", data: horas },
-      yAxis: { type: "value", name: eixo, ...(range !== undefined ? { min: range[0], max: range[1] } : {}) },
-      series,
-    },
-    true,
-  );
-}
-
-function porHora<T extends { hour: number }>(rows: T[], campo: keyof T): (number | null)[] {
-  const m = new Map(rows.map((r) => [r.hour, r[campo] as number | null]));
-  return Array.from({ length: 24 }, (_, h) => m.get(h) ?? null);
-}
-
-async function carregarHistoricoDatas(): Promise<void> {
-  const cidade = byId<HTMLSelectElement>("cmp-hist-cidade");
-  const dataSel = byId<HTMLSelectElement>("cmp-hist-data");
-  if (cidade === null || dataSel === null || cidade.value === "") return;
-  const resposta = await fetch(
-    `/api/v1/comparativo/datas-disponiveis?city=${encodeURIComponent(cidade.value)}`,
-  );
-  if (!resposta.ok) return;
-  const dates = ((await resposta.json()) as { dates: string[] }).dates;
-  dataSel.replaceChildren();
-  if (dates.length === 0) {
-    setText("msg-hist-sem-cidade", `Sem dados horários disponíveis para ${cidade.value}.`);
-    toggle(byId("chart-hist-temp"), false);
-    toggle(byId("chart-hist-umidade"), false);
-    toggle(byId("hist-deltas"), false);
-    return;
-  }
-  toggle(byId("msg-hist-sem-cidade"), false);
-  toggle(byId("chart-hist-temp"), true);
-  toggle(byId("chart-hist-umidade"), true);
-  for (const d of dates) {
-    const opt = document.createElement("option");
-    opt.value = d;
-    opt.textContent = formatarDataISO(d);
-    dataSel.appendChild(opt);
-  }
-  await carregarHistorico();
-}
-
-async function carregarHistorico(): Promise<void> {
-  const cidade = byId<HTMLSelectElement>("cmp-hist-cidade");
-  const dataSel = byId<HTMLSelectElement>("cmp-hist-data");
-  if (cidade === null || dataSel === null || dataSel.value === "") return;
-
-  const resposta = await fetch(
-    `/api/v1/comparativo/dia-vs-historico?city=${encodeURIComponent(cidade.value)}&date=${dataSel.value}`,
-  );
-  if (!resposta.ok) return;
-  const dados = (await resposta.json()) as DiaVsHistorico;
-
-  if (dados.atual.length === 0) {
-    setText(
-      "msg-hist-sem-data",
-      `Sem dados horários para ${cidade.value} em ${formatarDataISO(dataSel.value)}.`,
-    );
-    toggle(byId("chart-hist-temp"), false);
-    toggle(byId("chart-hist-umidade"), false);
-    toggle(byId("hist-deltas"), false);
-    return;
-  }
-  toggle(byId("msg-hist-sem-data"), false);
-  toggle(byId("chart-hist-temp"), true);
-  toggle(byId("chart-hist-umidade"), true);
-
-  const temHist = dados.historico.length > 0;
-  const dataLabel = formatarDataISO(dataSel.value);
-  renderPerfil(
-    "chart-hist-temp",
-    dataLabel,
-    porHora(dados.atual, "temp"),
-    temHist ? porHora(dados.historico, "avg_temp") : null,
-    "Média 30 dias anteriores",
-    "Temperatura (°C)",
-    "#EF5350",
-  );
-  renderPerfil(
-    "chart-hist-umidade",
-    `Umidade ${dataLabel}`,
-    porHora(dados.atual, "humidity"),
-    temHist ? porHora(dados.historico, "avg_humidity") : null,
-    "Umidade média 30d",
-    "Umidade (%)",
-    "#42A5F5",
-    [0, 105],
-  );
-
-  if (dados.desvio !== null) {
-    toggle(byId("hist-deltas"), true);
-    setText("delta-medio", `${fmtSigned(dados.desvio.medio)} °C`);
-    setText("delta-max", `${fmtSigned(dados.desvio.maximo)} °C`);
-    setText("delta-min", `${fmtSigned(dados.desvio.minimo)} °C`);
-  } else {
-    toggle(byId("hist-deltas"), false);
-  }
-}
-
-// ══ Orquestração ══════════════════════════════════════════════════════════
-function clamp(raw: string, lo: number, hi: number, fallback: number): number {
-  const n = Number.parseInt(raw, 10);
-  if (Number.isNaN(n)) return fallback;
-  return Math.min(hi, Math.max(lo, n));
-}
-
 export function initComparativo(): void {
-  initTabs((name) => {
-    if (name === "chuva") {
-      chartFor("chart-chuva")?.resize();
-      void carregarChuva();
-    } else if (name === "historico") {
-      chartFor("chart-hist-temp")?.resize();
-      chartFor("chart-hist-umidade")?.resize();
-      void carregarHistoricoDatas();
-    } else {
-      chartFor("chart-cidades")?.resize();
-    }
+  const selA = document.getElementById("cmp-a") as HTMLSelectElement | null;
+  const selB = document.getElementById("cmp-b") as HTMLSelectElement | null;
+  const selC = document.getElementById("cmp-c") as HTMLSelectElement | null;
+  const selMetric = document.getElementById("cmp-metrica") as HTMLSelectElement | null;
+  const selMeso = document.getElementById("cmp-meso") as HTMLSelectElement | null;
+  const selDiaCity = document.getElementById("cmp-dia-cidade") as HTMLSelectElement | null;
+  const selDiaDate = document.getElementById("cmp-dia-data") as HTMLSelectElement | null;
+
+  const ctrlCidades = createRequestController();
+  const ctrlChuva = createRequestController();
+  const ctrlDia = createRequestController();
+
+  const initParams = readUrlParams();
+  let activeTab = initParams.get("aba") || "cidades";
+  let daysCidades = [7, 30, 90].includes(Number(initParams.get("days"))) ? Number(initParams.get("days")) : 30;
+  let daysChuva = [14, 30, 60].includes(Number(initParams.get("chuva_days"))) ? Number(initParams.get("chuva_days")) : 30;
+  let metric = initParams.get("metric") || "temp_max";
+  if (selMetric) selMetric.value = metric;
+
+  const syncURL = () => {
+    syncUrlParams(
+      {
+        aba: activeTab === "cidades" ? "" : activeTab,
+        a: selA?.value || "",
+        b: selB?.value || "",
+        c: selC?.value || "",
+        metric: metric === "temp_max" ? "" : metric,
+        days: String(daysCidades),
+      },
+      "push",
+    );
+  };
+
+  const tabs = initTabs(document, (name) => {
+    activeTab = name;
+    syncURL();
+    window.dispatchEvent(new Event("resize"));
+    if (name === "chuva") void loadChuva();
+    if (name === "dia") void loadDia();
   });
+
+  const periodCidades = mountPeriodControl(document.getElementById("cmp-periodo"), {
+    options: [7, 30, 90],
+    initial: daysCidades,
+    onChange: (d) => {
+      daysCidades = d;
+      syncURL();
+      void loadCidades();
+    },
+  });
+
+  mountPeriodControl(document.getElementById("cmp-chuva-periodo"), {
+    options: [14, 30, 60],
+    initial: daysChuva,
+    onChange: (d) => {
+      daysChuva = d;
+      void loadChuva();
+    },
+  });
+
+  const loadCidades = async () => {
+    if (!selA || !selB) return;
+    const stateEl = document.getElementById("cmp-cidades-state");
+    const cities = [selA.value, selB.value, selC?.value ?? ""].filter(Boolean);
+    const unique = [...new Set(cities)];
+    if (unique.length < 2) {
+      renderEmptyState(stateEl, "Escolha pelo menos dois municípios diferentes para comparar.");
+      return;
+    }
+
+    const signal = ctrlCidades.nextSignal();
+    renderSkeleton(stateEl, 2, false);
+    const qs = new URLSearchParams({ metric, days: String(daysCidades) });
+    for (const c of unique) qs.append("cities", c);
+
+    try {
+      const res = await fetch(`/api/v1/comparativo/cidades-serie?${qs.toString()}`, { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      clearState(stateEl);
+      const data = (await res.json()) as { rows: SerieRow[]; resumo: ResumoCidade[] };
+      if (data.rows.length === 0) {
+        clearChart("chart-cmp-cidades");
+        renderEmptyState(stateEl, "Sem registros para os municípios selecionados.");
+        return;
+      }
+
+      const isDark = document.documentElement.dataset.theme === "dark";
+      const colors = isDark ? ["#F0805F", "#7DB8DE", "#D9B44A"] : ["#A8321C", "#1B5F92", "#7A5C00"];
+      const unit = metric === "precip" ? "mm" : "°C";
+      const dates = [...new Set(data.rows.map((r) => r.date))].sort();
+      const byCity = new Map<string, Map<string, number | null>>();
+      for (const r of data.rows) {
+        let m = byCity.get(r.city_name);
+        if (!m) {
+          m = new Map();
+          byCity.set(r.city_name, m);
+        }
+        m.set(r.date, r.valor);
+      }
+
+      setChartOption("chart-cmp-cidades", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (params: { seriesName: string; value: number | null; axisValue: string }[]) => {
+            const head = `<strong>${params[0]?.axisValue ?? ""}</strong>`;
+            return [head, ...params.map((p) => `${p.seriesName}: ${fmt1(p.value)} ${unit}`)].join("<br/>");
+          },
+        },
+        grid: { left: 48, right: 120, top: 18, bottom: 32 },
+        xAxis: { type: "category", data: dates.map(formatarDiaMesISO), boundaryGap: false },
+        yAxis: {
+          type: "value",
+          scale: metric !== "precip",
+          min: metric === "precip" ? 0 : undefined,
+          axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")} ${unit}` },
+        },
+        series: unique.map((c, idx) => ({
+          name: c,
+          type: metric === "precip" ? "bar" : "line",
+          showSymbol: false,
+          lineStyle: { width: 2.5, color: colors[idx % 3] },
+          itemStyle: { color: colors[idx % 3] },
+          endLabel: metric !== "precip"
+            ? { show: true, formatter: c, color: colors[idx % 3], fontWeight: 700, distance: 8 }
+            : undefined,
+          data: dates.map((d) => byCity.get(c)?.get(d) ?? null),
+        })),
+      });
+
+      attachChartA11y(
+        "chart-cmp-cidades",
+        `Comparação entre ${unique.join(", ")}.`,
+        ["Município", `Mínimo (${unit})`, `Média (${unit})`, `Máximo (${unit})`],
+        data.resumo.map((r) => [r.city_name, fmt1(r.min), fmt1(r.mean), fmt1(r.max)]),
+      );
+
+      const tbl = document.getElementById("tabela-cmp-resumo") as HTMLTableElement | null;
+      if (tbl) {
+        renderTable(
+          tbl,
+          data.resumo.map((r) => ({
+            cells: [
+              { text: r.city_name, href: `/cidades/${slugifyCity(r.city_name)}` },
+              `${fmt1(r.min)} ${unit}`,
+              `${fmt1(r.mean)} ${unit}`,
+              `${fmt1(r.max)} ${unit}`,
+            ],
+          })),
+        );
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl, "Não foi possível carregar a comparação entre municípios.", () => void loadCidades());
+    }
+  };
+
+  const loadChuva = async () => {
+    if (!selMeso || !selMeso.value) return;
+    const stateEl = document.getElementById("cmp-chuva-state");
+    const signal = ctrlChuva.nextSignal();
+    renderSkeleton(stateEl, 2, false);
+    try {
+      const res = await fetch(
+        `/api/v1/comparativo/chuva-heatmap?meso=${encodeURIComponent(selMeso.value)}&days=${daysChuva}`,
+        { signal },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      clearState(stateEl);
+      const data = (await res.json()) as { rows: ChuvaRow[] };
+      if (data.rows.length === 0) {
+        clearChart("chart-cmp-chuva");
+        renderEmptyState(stateEl, "Sem dados de precipitação para esta macrorregião.");
+        return;
+      }
+
+      const allDates = [...new Set(data.rows.map((r) => r.date))].sort();
+      const isMobile = window.innerWidth <= 720;
+      const dates = isMobile && allDates.length > 10 ? allDates.slice(-10) : allDates;
+      const sub = document.getElementById("cmp-chuva-sub");
+      if (sub) {
+        sub.textContent = isMobile && allDates.length > 10
+          ? "Exibindo os últimos 10 dias fechados para leitura confortável na tela menor."
+          : "Precipitação diária acumulada por município, em mm.";
+      }
+
+      const cities = [...new Set(data.rows.map((r) => r.city_name))].sort();
+      const dIdx = new Map(dates.map((d, i) => [d, i]));
+      const cIdx = new Map(cities.map((c, i) => [c, i]));
+      const pts: [number, number, number][] = [];
+      let maxVal = 10;
+      for (const r of data.rows) {
+        const xi = dIdx.get(r.date);
+        const yi = cIdx.get(r.city_name);
+        if (xi === undefined || yi === undefined || r.precipitation_mm === null) continue;
+        pts.push([xi, yi, r.precipitation_mm]);
+        maxVal = Math.max(maxVal, r.precipitation_mm);
+      }
+
+      const container = document.getElementById("chart-cmp-chuva");
+      if (container) container.style.height = `${Math.max(360, cities.length * 20 + 80)}px`;
+
+      const chart = setChartOption("chart-cmp-chuva", {
+        tooltip: {
+          position: "top",
+          formatter: (p: { value: [number, number, number] }) =>
+            `<strong>${cities[p.value[1]] ?? ""}</strong><br/>${formatarDataISO(dates[p.value[0]])}: ${fmt1(p.value[2])} mm`,
+        },
+        grid: { left: 12, right: 20, top: 12, bottom: 56, containLabel: true },
+        xAxis: { type: "category", data: dates.map(formatarDiaMesISO) },
+        yAxis: { type: "category", data: cities },
+        visualMap: {
+          min: 0,
+          max: Math.ceil(maxVal),
+          orient: "horizontal",
+          left: "center",
+          bottom: 0,
+          inRange: { color: [...RAIN_SCALE] },
+          formatter: (v: number) => `${fmt1(v)} mm`,
+        },
+        series: [{ type: "heatmap", data: pts }],
+      });
+      if (chart) {
+        chart.resize();
+        chart.off("click");
+        chart.on("click", (p: { value?: unknown }) => {
+          if (Array.isArray(p.value)) {
+            const c = cities[Number(p.value[1])];
+            if (c) window.location.href = `/cidades/${slugifyCity(c)}`;
+          }
+        });
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl, "Não foi possível carregar o mapa de calor de chuva.", () => void loadChuva());
+    }
+  };
+
+  const loadDatesForCity = async (city: string) => {
+    if (!selDiaDate || !city) return;
+    const res = await fetch(`/api/v1/comparativo/datas-disponiveis?city=${encodeURIComponent(city)}`);
+    if (!res.ok) return;
+    const data = (await res.json()) as { dates: string[] };
+    selDiaDate.replaceChildren();
+    for (const d of data.dates) {
+      const opt = document.createElement("option");
+      opt.value = d;
+      opt.textContent = formatarDataISO(d);
+      selDiaDate.appendChild(opt);
+    }
+    if (activeTab === "dia") void loadDia();
+  };
+
+  const loadDia = async () => {
+    if (!selDiaCity?.value || !selDiaDate?.value) return;
+    const stateEl = document.getElementById("cmp-dia-state");
+    const signal = ctrlDia.nextSignal();
+    renderSkeleton(stateEl, 2, false);
+    try {
+      const res = await fetch(
+        `/api/v1/comparativo/dia-vs-historico?city=${encodeURIComponent(selDiaCity.value)}&date=${encodeURIComponent(selDiaDate.value)}`,
+        { signal },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      clearState(stateEl);
+      const data = (await res.json()) as DiaVsHistResponse;
+      if (data.atual.length === 0) {
+        clearChart("chart-cmp-dia");
+        renderEmptyState(stateEl, "Sem dados horários para o dia selecionado.");
+        return;
+      }
+
+      if (data.desvio) {
+        renderMetricStrip(document.getElementById("cmp-dia-kpis"), [
+          { label: "Desvio médio do dia", value: `${fmtSigned(data.desvio.medio)} °C` },
+          { label: "Maior desvio positivo", value: `${fmtSigned(data.desvio.maximo)} °C` },
+          { label: "Maior desvio negativo", value: `${fmtSigned(data.desvio.minimo)} °C` },
+        ]);
+      }
+
+      const isDark = document.documentElement.dataset.theme === "dark";
+      const horas = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}h`);
+      const atualMap = new Map(data.atual.map((r) => [r.hour, r.temp]));
+      const histMap = new Map(data.historico.map((r) => [r.hour, r.avg_temp]));
+
+      setChartOption("chart-cmp-dia", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (p: { dataIndex: number }[]) => {
+            const h = p[0]?.dataIndex ?? 0;
+            return `<strong>${String(h).padStart(2, "0")}h (hora local)</strong><br/>Dia escolhido: ${fmt1(atualMap.get(h))} °C<br/>Média 30 dias anteriores: ${fmt1(histMap.get(h))} °C`;
+          },
+        },
+        legend: { top: 0 },
+        grid: { left: 48, right: 20, top: 34, bottom: 32 },
+        xAxis: { type: "category", data: horas, boundaryGap: false },
+        yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")} °C` } },
+        series: [
+          {
+            name: formatarDataISO(selDiaDate.value),
+            type: "line",
+            lineStyle: { width: 3, color: isDark ? "#F0805F" : "#A8321C" },
+            itemStyle: { color: isDark ? "#F0805F" : "#A8321C" },
+            data: horas.map((_, h) => atualMap.get(h) ?? null),
+          },
+          {
+            name: "Média dos 30 dias anteriores",
+            type: "line",
+            symbol: "none",
+            lineStyle: { width: 1.8, type: "dashed", color: isDark ? "#8FA39E" : "#5F736E" },
+            itemStyle: { color: isDark ? "#8FA39E" : "#5F736E" },
+            data: horas.map((_, h) => histMap.get(h) ?? null),
+          },
+        ],
+      });
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl, "Não foi possível carregar a comparação do dia.", () => void loadDia());
+    }
+  };
 
   void (async () => {
-    const [cidades, mesos] = await Promise.all([
-      fetchLista("/api/v1/ref/cidades"),
-      fetchLista("/api/v1/ref/mesorregioes"),
+    const [metaRes, cidadesRes, mesosRes] = await Promise.all([
+      fetch("/api/v1/ref/daily-meta"),
+      fetch("/api/v1/ref/cidades"),
+      fetch("/api/v1/ref/mesorregioes"),
     ]);
-    const a = byId<HTMLSelectElement>("cmp-cidade-a");
-    const b = byId<HTMLSelectElement>("cmp-cidade-b");
-    const cSel = byId<HTMLSelectElement>("cmp-cidade-c");
-    const meso = byId<HTMLSelectElement>("cmp-meso");
-    const histCidade = byId<HTMLSelectElement>("cmp-hist-cidade");
-    if (a === null || b === null || cSel === null || meso === null || histCidade === null) return;
-
-    preencher(a, cidades);
-    preencher(b, cidades);
-    preencher(cSel, cidades, true); // mantém a opção "—"
-    preencher(meso, mesos);
-    preencher(histCidade, cidades);
-
-    selecionarSePresente(a, "Florianópolis");
-    selecionarSePresente(b, "Lages");
-    selecionarSePresente(cSel, "Chapecó");
-    selecionarSePresente(histCidade, "Florianópolis");
-
-    // Comboboxes pesquisáveis (spec 020) — depois de popular e de aplicar a
-    // seleção inicial no <select> nativo. #cmp-meso fica nativo (~6 itens);
-    // a <option value="—"> de #cmp-cidade-c segue como opção normal.
-    for (const s of [a, b, cSel, histCidade]) enhanceCitySelect(s);
-
-    for (const id of ["cmp-cidade-a", "cmp-cidade-b", "cmp-cidade-c", "cmp-metrica", "cmp-dias"]) {
-      byId(id)?.addEventListener("change", () => void carregarCidades());
+    if (metaRes.ok) {
+      const m = (await metaRes.json()) as { max_date: string | null };
+      setPageMetaDate("cmp-caption", m.max_date);
     }
-    for (const id of ["cmp-meso", "cmp-chuva-dias"]) {
-      byId(id)?.addEventListener("change", () => void carregarChuva());
-    }
-    byId("cmp-hist-cidade")?.addEventListener("change", () => void carregarHistoricoDatas());
-    byId("cmp-hist-data")?.addEventListener("change", () => void carregarHistorico());
+    const cidades: string[] = cidadesRes.ok ? ((await cidadesRes.json()) as string[]) : [];
+    const mesos: string[] = mesosRes.ok ? ((await mesosRes.json()) as string[]) : [];
 
-    void carregarCidades();
+    const fill = (el: HTMLSelectElement | null, list: string[], keepFirst = false) => {
+      if (!el) return;
+      if (!keepFirst) el.replaceChildren();
+      for (const v of list) {
+        const opt = document.createElement("option");
+        opt.value = v;
+        opt.textContent = v;
+        el.appendChild(opt);
+      }
+    };
+
+    fill(selA, cidades);
+    fill(selB, cidades);
+    fill(selC, cidades, true);
+    fill(selDiaCity, cidades);
+    fill(selMeso, mesos);
+
+    const defA = initParams.get("a") || "Florianópolis";
+    const defB = initParams.get("b") || "Chapecó";
+    const defC = initParams.get("c") || "São Joaquim";
+    if (selA && cidades.includes(defA)) selA.value = defA;
+    if (selB && cidades.includes(defB)) selB.value = defB;
+    if (selC && cidades.includes(defC)) selC.value = defC;
+    if (selDiaCity && cidades.includes(defA)) selDiaCity.value = defA;
+
+    tabs.select(activeTab, false);
+    void loadCidades();
+    if (selDiaCity?.value) void loadDatesForCity(selDiaCity.value);
+    if (activeTab === "chuva") void loadChuva();
   })();
+
+  selA?.addEventListener("change", () => { syncURL(); void loadCidades(); });
+  selB?.addEventListener("change", () => { syncURL(); void loadCidades(); });
+  selC?.addEventListener("change", () => { syncURL(); void loadCidades(); });
+  selMetric?.addEventListener("change", () => { metric = selMetric.value; syncURL(); void loadCidades(); });
+  selMeso?.addEventListener("change", () => void loadChuva());
+  selDiaCity?.addEventListener("change", () => void loadDatesForCity(selDiaCity.value));
+  selDiaDate?.addEventListener("change", () => void loadDia());
+
+  onUrlPop((params) => {
+    activeTab = params.get("aba") || "cidades";
+    daysCidades = [7, 30, 90].includes(Number(params.get("days"))) ? Number(params.get("days")) : 30;
+    periodCidades.setValue(daysCidades);
+    tabs.select(activeTab, false);
+    void loadCidades();
+  });
 }
