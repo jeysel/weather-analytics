@@ -36,12 +36,16 @@ present AS (
     WHERE f.date BETWEEN b.min_date AND b.max_date
 ),
 
+-- Expande cada exceção em (location_id, date): o BigQuery não aceita anti-join
+-- correlacionado com OR/BETWEEN, só com igualdade.
 exceptions AS (
-    SELECT
-        location_id,
-        CAST(gap_start AS DATE) AS gap_start,
-        CAST(gap_end AS DATE)   AS gap_end
-    FROM {{ ref('data_gap_exceptions') }}
+    SELECT DISTINCT
+        l.location_id,
+        d AS exception_date
+    FROM {{ ref('data_gap_exceptions') }} ex
+    INNER JOIN {{ ref('locations') }} l
+        ON ex.location_id = l.location_id OR ex.location_id = '*'
+    CROSS JOIN UNNEST(GENERATE_DATE_ARRAY(CAST(ex.gap_start AS DATE), CAST(ex.gap_end AS DATE))) AS d
 )
 
 SELECT
@@ -51,11 +55,9 @@ FROM expected e
 LEFT JOIN present p
     ON p.location_id = e.location_id
    AND p.date = e.expected_date
+LEFT JOIN exceptions ex
+    ON ex.location_id = e.location_id
+   AND ex.exception_date = e.expected_date
 WHERE p.date IS NULL
-  AND NOT EXISTS (
-      SELECT 1
-      FROM exceptions ex
-      WHERE (ex.location_id = e.location_id OR ex.location_id = '*')
-        AND e.expected_date BETWEEN ex.gap_start AND ex.gap_end
-  )
+  AND ex.exception_date IS NULL
 ORDER BY e.location_id, e.expected_date
