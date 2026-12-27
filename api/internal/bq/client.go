@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"reflect"
 	"sync"
@@ -28,10 +29,35 @@ type QueryRunner interface {
 }
 
 const (
-	ReadySuccessTTL = 60 * time.Second
-	ReadyFailureTTL = 15 * time.Second
-	ReadyTimeout    = 3 * time.Second
+	ReadySuccessTTL  = 60 * time.Second
+	ReadyFailureTTL  = 15 * time.Second
+	ReadyTimeout     = 3 * time.Second
+	MaxQueryRowsWarn = 10_000
 )
+
+type queryOpKey struct{}
+
+// WithQueryOp associa um nome fixo de operação ao contexto para logging seguro
+// de consultas ao BigQuery (sem SQL, parâmetros, IP, projeto ou credenciais).
+func WithQueryOp(ctx context.Context, op string) context.Context {
+	return context.WithValue(ctx, queryOpKey{}, op)
+}
+
+func queryOpFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(queryOpKey{}).(string); ok && v != "" {
+		return v
+	}
+	return "bq_query"
+}
+
+func logQueryMetrics(op string, rows int, duration time.Duration) {
+	ms := duration.Milliseconds()
+	if rows > MaxQueryRowsWarn {
+		slog.Warn("bq_query_high_rows", "op", op, "rows", rows, "duration_ms", ms, "limit", MaxQueryRowsWarn)
+		return
+	}
+	slog.Info("bq_query", "op", op, "rows", rows, "duration_ms", ms)
+}
 
 type readyFlight struct {
 	done chan struct{}
@@ -83,15 +109,17 @@ func (c *Client) getClient(ctx context.Context) (*bigquery.Client, error) {
 	if c.cfg.GCPProject == "" {
 		return nil, errors.New("GCP_PROJECT_ID não definido")
 	}
-	if c.cfg.CredentialsPath == "" {
-		return nil, errors.New("GOOGLE_APPLICATION_CREDENTIALS_API não definido")
+	var opts []option.ClientOption
+	if c.cfg.BQEndpoint != "" {
+		opts = append(opts, option.WithEndpoint(c.cfg.BQEndpoint), option.WithoutAuthentication())
+	} else {
+		if c.cfg.CredentialsPath == "" {
+			return nil, errors.New("GOOGLE_APPLICATION_CREDENTIALS_API não definido")
+		}
+		opts = append(opts, option.WithCredentialsFile(c.cfg.CredentialsPath))
 	}
 
-	cl, err := bigquery.NewClient(
-		ctx,
-		c.cfg.GCPProject,
-		option.WithCredentialsFile(c.cfg.CredentialsPath),
-	)
+	cl, err := bigquery.NewClient(ctx, c.cfg.GCPProject, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("erro criando cliente BigQuery: %w", err)
 	}
@@ -151,13 +179,18 @@ func (c *Client) QueryInto(ctx context.Context, sql string, params map[string]an
 		q.Parameters = bqParams
 	}
 
+	start := time.Now()
+	op := queryOpFromContext(ctx)
+
 	it, err := q.Read(ctx)
 	if err != nil {
+		logQueryMetrics(op, 0, time.Since(start))
 		return fmt.Errorf("erro executando query BigQuery: %w", err)
 	}
 
 	sliceVal := destVal.Elem()
 	elemType := sliceVal.Type().Elem()
+	rowCount := 0
 	for {
 		elemPtr := reflect.New(elemType)
 		loader := &structLoader{target: elemPtr.Elem()}
@@ -166,11 +199,14 @@ func (c *Client) QueryInto(ctx context.Context, sql string, params map[string]an
 			break
 		}
 		if err != nil {
+			logQueryMetrics(op, rowCount, time.Since(start))
 			return fmt.Errorf("erro lendo linha BigQuery: %w", err)
 		}
 		sliceVal = reflect.Append(sliceVal, elemPtr.Elem())
+		rowCount++
 	}
 	destVal.Elem().Set(sliceVal)
+	logQueryMetrics(op, rowCount, time.Since(start))
 	return nil
 }
 
@@ -208,7 +244,7 @@ func (c *Client) cachedMeta(ctx context.Context, kind, table, expr, whereClause 
 		}
 	} else {
 		var rows []metaDateRow
-		if err := c.QueryInto(ctx, sql, nil, &rows); err != nil {
+		if err := c.QueryInto(WithQueryOp(ctx, "meta_"+kind), sql, nil, &rows); err != nil {
 			return nil, err
 		}
 		if len(rows) > 0 && rows[0].Val.Valid {

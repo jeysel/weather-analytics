@@ -85,11 +85,13 @@ type cidadeDailyBQRow struct {
 	PrecipitationMM bigquery.NullFloat64 `bigquery:"precipitation_mm"`
 }
 
-type allCitiesPrecipBQRow struct {
+type drySpellSummaryBQRow struct {
 	CityName        string               `bigquery:"city_name"`
 	Mesoregion      bigquery.NullString  `bigquery:"mesoregion"`
-	Date            bigquery.NullDate    `bigquery:"date"`
-	PrecipitationMM bigquery.NullFloat64 `bigquery:"precipitation_mm"`
+	FirstDate       bigquery.NullDate    `bigquery:"first_date"`
+	UltimaChuvaData bigquery.NullDate    `bigquery:"ultima_chuva_data"`
+	UltimaChuvaMM   bigquery.NullFloat64 `bigquery:"ultima_chuva_mm"`
+	UltimaFaltaData bigquery.NullDate    `bigquery:"ultima_falta_data"`
 }
 
 func (s *Service) registerCidadesResumoEDiasSemChuva(api huma.API) {
@@ -117,28 +119,28 @@ func (s *Service) registerCidadesResumoEDiasSemChuva(api huma.API) {
 			}, nil
 		}
 
-		if cached, ok := s.cidadeResumoCache.Get(*anchorStr, in.City); ok {
-			return &struct{ Body CidadeResumoResponse }{Body: cached}, nil
-		}
+		resp, err := s.cidadeResumoCache.Do(ctx, *anchorStr, in.City, func() (CidadeResumoResponse, error) {
+			tbl, err := s.bq.Tbl(tableDaily, false)
+			if err != nil {
+				return CidadeResumoResponse{}, huma.Error500InternalServerError("erro montando tabela", err)
+			}
 
-		tbl, err := s.bq.Tbl(tableDaily, false)
+			var rows []cidadeDailyBQRow
+			if err := s.bq.QueryInto(bq.WithQueryOp(ctx, "cidades_resumo"), fmt.Sprintf(`
+				SELECT date, temp_max_c, temp_min_c, precipitation_mm
+				FROM %s
+				WHERE city_name = @city
+				  AND date <= @max_date
+				ORDER BY date ASC
+			`, tbl), map[string]any{"city": in.City, "max_date": anchorDate}, &rows); err != nil {
+				return CidadeResumoResponse{}, huma.Error500InternalServerError("erro consultando histórico do município", err)
+			}
+
+			return buildCidadeResumoFromRows(in.City, anchorDate, rows), nil
+		})
 		if err != nil {
-			return nil, huma.Error500InternalServerError("erro montando tabela", err)
+			return nil, err
 		}
-
-		var rows []cidadeDailyBQRow
-		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
-			SELECT date, temp_max_c, temp_min_c, precipitation_mm
-			FROM %s
-			WHERE city_name = @city
-			  AND date <= @max_date
-			ORDER BY date ASC
-		`, tbl), map[string]any{"city": in.City, "max_date": anchorDate}, &rows); err != nil {
-			return nil, huma.Error500InternalServerError("erro consultando histórico do município", err)
-		}
-
-		resp := buildCidadeResumoFromRows(in.City, anchorDate, rows)
-		s.cidadeResumoCache.Set(*anchorStr, in.City, resp)
 		return &struct{ Body CidadeResumoResponse }{Body: resp}, nil
 	})
 
@@ -159,30 +161,60 @@ func (s *Service) registerCidadesResumoEDiasSemChuva(api huma.API) {
 			}, nil
 		}
 
-		if cached, ok := s.diasSemChuvaCache.Get(*anchorStr, "all"); ok {
-			return &struct{ Body DiasSemChuvaResponse }{Body: cached}, nil
-		}
+		resp, err := s.diasSemChuvaCache.Do(ctx, *anchorStr, "all", func() (DiasSemChuvaResponse, error) {
+			tbl, err := s.bq.Tbl(tableDaily, false)
+			if err != nil {
+				return DiasSemChuvaResponse{}, huma.Error500InternalServerError("erro montando tabela", err)
+			}
 
-		tbl, err := s.bq.Tbl(tableDaily, false)
+			// Calcula no SQL no máximo 1 linha por município (<= 295 linhas), evitando
+			// carregar ~107 mil linhas (295 × 365) no pod da API (limite de 64 MiB).
+			var rows []drySpellSummaryBQRow
+			if err := s.bq.QueryInto(bq.WithQueryOp(ctx, "dias_sem_chuva"), fmt.Sprintf(`
+				WITH base AS (
+				  SELECT
+				    city_name,
+				    ANY_VALUE(mesoregion) AS mesoregion,
+				    date,
+				    MAX(precipitation_mm) AS precipitation_mm
+				  FROM %s
+				  WHERE date > DATE_SUB(@max_date, INTERVAL 365 DAY)
+				    AND date <= @max_date
+				  GROUP BY city_name, date
+				),
+				por_cidade AS (
+				  SELECT
+				    city_name,
+				    ANY_VALUE(mesoregion) AS mesoregion,
+				    MIN(date) AS first_date,
+				    MAX(IF(precipitation_mm >= @rain_threshold, date, NULL)) AS ultima_chuva_data,
+				    ARRAY_AGG(IF(precipitation_mm >= @rain_threshold, precipitation_mm, NULL) IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS ultima_chuva_mm,
+				    ARRAY_AGG(IF(precipitation_mm IS NOT NULL, date, NULL) IGNORE NULLS) AS valid_dates
+				  FROM base
+				  GROUP BY city_name
+				)
+				SELECT
+				  p.city_name,
+				  p.mesoregion,
+				  p.first_date,
+				  p.ultima_chuva_data,
+				  p.ultima_chuva_mm,
+				  (
+				    SELECT MAX(d)
+				    FROM UNNEST(GENERATE_DATE_ARRAY(p.first_date, @max_date)) AS d
+				    WHERE d NOT IN UNNEST(p.valid_dates)
+				  ) AS ultima_falta_data
+				FROM por_cidade p
+				ORDER BY p.city_name
+			`, tbl), map[string]any{"max_date": anchorDate, "rain_threshold": rainDayThresholdMM}, &rows); err != nil {
+				return DiasSemChuvaResponse{}, huma.Error500InternalServerError("erro consultando dias sem chuva", err)
+			}
+
+			return buildDiasSemChuvaFromSummaryRows(anchorDate, rows), nil
+		})
 		if err != nil {
-			return nil, huma.Error500InternalServerError("erro montando tabela", err)
+			return nil, err
 		}
-
-		// Lê janela generosa de 365 dias fechados (suficiente para qualquer estiagem em SC; se atingir a borda sem chuva,
-		// ComputeDrySpell para no limite com Minimo=false apenas se for a primeira data disponível).
-		var rows []allCitiesPrecipBQRow
-		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
-			SELECT city_name, mesoregion, date, precipitation_mm
-			FROM %s
-			WHERE date > DATE_SUB(@max_date, INTERVAL 365 DAY)
-			  AND date <= @max_date
-			ORDER BY city_name, date DESC
-		`, tbl), map[string]any{"max_date": anchorDate}, &rows); err != nil {
-			return nil, huma.Error500InternalServerError("erro consultando dias sem chuva", err)
-		}
-
-		resp := buildDiasSemChuvaFromRows(anchorDate, rows)
-		s.diasSemChuvaCache.Set(*anchorStr, "all", resp)
 		return &struct{ Body DiasSemChuvaResponse }{Body: resp}, nil
 	})
 }
@@ -387,40 +419,31 @@ func buildCidadeResumoFromRows(cityName string, anchor civil.Date, rows []cidade
 	}
 }
 
-func buildDiasSemChuvaFromRows(anchor civil.Date, rows []allCitiesPrecipBQRow) DiasSemChuvaResponse {
+func buildDiasSemChuvaFromSummaryRows(anchor civil.Date, rows []drySpellSummaryBQRow) DiasSemChuvaResponse {
 	anchorStr := anchor.String()
-	byCity := make(map[string]map[civil.Date]*float64)
-	mesoByCity := make(map[string]*string)
-	earliestByCity := make(map[string]*civil.Date)
+	out := make([]DiasSemChuvaMunicipioRow, 0, len(rows))
 
 	for _, r := range rows {
-		if !r.Date.Valid {
-			continue
+		var s DrySpellSummary
+		if r.FirstDate.Valid {
+			d := r.FirstDate.Date
+			s.FirstDate = &d
 		}
-		m := byCity[r.CityName]
-		if m == nil {
-			m = make(map[civil.Date]*float64)
-			byCity[r.CityName] = m
+		if r.UltimaChuvaData.Valid {
+			d := r.UltimaChuvaData.Date
+			s.UltimaChuvaData = &d
 		}
-		d := r.Date.Date
-		m[d] = bq.NullFloatPtr(r.PrecipitationMM)
-		if _, ok := mesoByCity[r.CityName]; !ok && r.Mesoregion.Valid {
-			s := r.Mesoregion.StringVal
-			mesoByCity[r.CityName] = &s
+		s.UltimaChuvaMM = bq.NullFloatPtr(r.UltimaChuvaMM)
+		if r.UltimaFaltaData.Valid {
+			d := r.UltimaFaltaData.Date
+			s.UltimaFaltaData = &d
 		}
-		if e := earliestByCity[r.CityName]; e == nil || d.Before(*e) {
-			cp := d
-			earliestByCity[r.CityName] = &cp
-		}
-	}
 
-	out := make([]DiasSemChuvaMunicipioRow, 0, len(byCity))
-	for city, pMap := range byCity {
-		res := ComputeDrySpell(anchor, earliestByCity[city], pMap)
+		res := BuildDrySpellFromSummary(anchor, s)
 		out = append(out, DiasSemChuvaMunicipioRow{
-			CityName:        city,
-			Slug:            slug.FromName(city),
-			Mesoregion:      mesoByCity[city],
+			CityName:        r.CityName,
+			Slug:            slug.FromName(r.CityName),
+			Mesoregion:      bq.NullStrPtr(r.Mesoregion),
 			Dias:            res.Dias,
 			Minimo:          res.Minimo,
 			UltimaChuvaData: res.UltimaChuvaData,

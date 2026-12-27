@@ -336,12 +336,13 @@ func defaultFakeBQ() *fakeBQ {
 					TempMinC:        bigquery.NullFloat64{Float64: 18.0, Valid: true},
 					PrecipitationMM: bigquery.NullFloat64{Float64: 0.0, Valid: true},
 				}})
-			case *[]allCitiesPrecipBQRow:
-				return assignSlice(dest, []allCitiesPrecipBQRow{{
+			case *[]drySpellSummaryBQRow:
+				return assignSlice(dest, []drySpellSummaryBQRow{{
 					CityName:        "Florianópolis",
 					Mesoregion:      bigquery.NullString{StringVal: "Grande Florianópolis", Valid: true},
-					Date:            bigquery.NullDate{Date: d, Valid: true},
-					PrecipitationMM: bigquery.NullFloat64{Float64: 0.0, Valid: true},
+					FirstDate:       bigquery.NullDate{Date: d.AddDays(-10), Valid: true},
+					UltimaChuvaData: bigquery.NullDate{Date: d.AddDays(-3), Valid: true},
+					UltimaChuvaMM:   bigquery.NullFloat64{Float64: 12.0, Valid: true},
 				}})
 			case *[]extremoMunBQRow:
 				return assignSlice(dest, []extremoMunBQRow{{

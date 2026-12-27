@@ -474,7 +474,7 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 		WHERE f.date <= @max_date
 		GROUP BY t.year_offset, f.city_name
 	`, tbl)
-	if err := s.bq.QueryInto(ctx, weekSQL, map[string]any{
+	if err := s.bq.QueryInto(bq.WithQueryOp(ctx, "home_week"), weekSQL, map[string]any{
 		"max_date": anchorDate,
 		"max_k":    int64(maxK),
 	}, &weekRows); err != nil {
@@ -784,7 +784,7 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 		GROUP BY t.current_date, t.year_offset
 		ORDER BY t.current_date, t.year_offset
 	`, tbl)
-	if err := s.bq.QueryInto(ctx, serieSQL, map[string]any{
+	if err := s.bq.QueryInto(bq.WithQueryOp(ctx, "home_serie"), serieSQL, map[string]any{
 		"max_date": anchorDate,
 		"offsets":  offsetsForSerie,
 	}, &serieBQ); err != nil {
