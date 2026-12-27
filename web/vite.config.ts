@@ -12,7 +12,7 @@ export default defineConfig({
     {
       name: "preserve-gitkeep",
       closeBundle() {
-        writeFileSync(resolve(outDir, ".gitkeep"), "");
+        writeFileSync(resolve(outDir, ".gitkeep"), "\n");
       },
     },
   ],
