@@ -32,9 +32,11 @@ type RelatorioSubtotalRow struct {
 }
 
 type RelatorioCidadeResponse struct {
-	Dias       []RelatorioDiaRow      `json:"dias"`
-	Subtotais  []RelatorioSubtotalRow `json:"subtotais"`
-	TotalGeral *RelatorioSubtotalRow  `json:"total_geral"`
+	Dias            []RelatorioDiaRow      `json:"dias"`
+	Subtotais       []RelatorioSubtotalRow `json:"subtotais"`
+	TotalGeral      *RelatorioSubtotalRow  `json:"total_geral"`
+	FimEfetivo      *string                `json:"fim_efetivo,omitempty"`
+	PeriodoLimitado bool                   `json:"periodo_limitado,omitempty"`
 }
 
 type relatorioCidadeInput struct {
@@ -99,8 +101,30 @@ func (s *Service) registerRelatorioCidade(api huma.API) {
 			}
 		}
 
+		closedStr, closedDate, err := s.closedAnchorDate(ctx)
+		if err != nil {
+			return nil, err
+		}
+		effectiveFim := fimDate
+		periodoLimitado := false
+		if closedStr != nil && fimDate.After(closedDate) {
+			effectiveFim = closedDate
+			periodoLimitado = true
+		}
+		fimEfetivoStr := effectiveFim.String()
+		if inicioDate.After(effectiveFim) {
+			return &struct{ Body RelatorioCidadeResponse }{
+				Body: RelatorioCidadeResponse{
+					Dias:            []RelatorioDiaRow{},
+					Subtotais:       []RelatorioSubtotalRow{},
+					FimEfetivo:      &fimEfetivoStr,
+					PeriodoLimitado: periodoLimitado,
+				},
+			}, nil
+		}
+
 		placeholders := make([]string, len(in.Cidades))
-		params := map[string]any{"inicio": inicioDate, "fim": fimDate}
+		params := map[string]any{"inicio": inicioDate, "fim": effectiveFim}
 		for i, c := range in.Cidades {
 			key := fmt.Sprintf("c%d", i)
 			placeholders[i] = "@" + key
@@ -181,7 +205,13 @@ func (s *Service) registerRelatorioCidade(api huma.API) {
 		}
 
 		return &struct{ Body RelatorioCidadeResponse }{
-			Body: RelatorioCidadeResponse{Dias: dias, Subtotais: subs, TotalGeral: totalGeral},
+			Body: RelatorioCidadeResponse{
+				Dias:            dias,
+				Subtotais:       subs,
+				TotalGeral:      totalGeral,
+				FimEfetivo:      &fimEfetivoStr,
+				PeriodoLimitado: periodoLimitado,
+			},
 		}, nil
 	})
 }

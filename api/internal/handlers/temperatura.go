@@ -63,6 +63,9 @@ type SazonalRow struct {
 	TempMinMedia   *float64 `json:"temp_min_media"`
 	AmplitudeMedia *float64 `json:"amplitude_media"`
 	PrecipMediaDia *float64 `json:"precip_media_dia"`
+	FirstDate      *string  `json:"first_date"`
+	LastDate       *string  `json:"last_date"`
+	DaysCount      *int64   `json:"days_count"`
 }
 
 type SazonalResponse struct {
@@ -104,6 +107,9 @@ type sazonalBQRow struct {
 	TempMinMedia   bigquery.NullFloat64 `bigquery:"temp_min_media"`
 	AmplitudeMedia bigquery.NullFloat64 `bigquery:"amplitude_media"`
 	PrecipMediaDia bigquery.NullFloat64 `bigquery:"precip_media_dia"`
+	FirstDate      bigquery.NullDate    `bigquery:"first_date"`
+	LastDate       bigquery.NullDate    `bigquery:"last_date"`
+	DaysCount      bigquery.NullInt64   `bigquery:"days_count"`
 }
 
 type mesoDaysInput struct {
@@ -146,12 +152,12 @@ func (s *Service) registerTemperatura(api huma.API) {
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT city_name, mesoregion, ROUND(AVG(temp_max_c), 1) AS media
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			WHERE %s
 			  %s
 			GROUP BY city_name, mesoregion
 			ORDER BY media DESC
 			LIMIT 10
-		`, tbl, clause), params, &qRows); err != nil {
+		`, tbl, dateWindowClause("date", "days"), clause), params, &qRows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando ranking quentes", err)
 		}
 
@@ -159,12 +165,12 @@ func (s *Service) registerTemperatura(api huma.API) {
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT city_name, mesoregion, ROUND(AVG(temp_min_c), 1) AS media
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			WHERE %s
 			  %s
 			GROUP BY city_name, mesoregion
 			ORDER BY media ASC
 			LIMIT 10
-		`, tbl, clause), params, &fRows); err != nil {
+		`, tbl, dateWindowClause("date", "days"), clause), params, &fRows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando ranking frios", err)
 		}
 
@@ -213,10 +219,10 @@ func (s *Service) registerTemperatura(api huma.API) {
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT date, mesoregion, ROUND(temp_avg_c, 1) AS temp_avg
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			WHERE %s
 			  %s
 			ORDER BY date
-		`, tbl, clause), mergeParams(map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, mesoParams), &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days"), clause), mergeParams(map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, mesoParams), &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando tendência", err)
 		}
 		out := make([]TendenciaRow, 0, len(rows))
@@ -252,9 +258,9 @@ func (s *Service) registerTemperatura(api huma.API) {
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT date, mesoregion, ROUND(temp_anomaly_c, 2) AS anomaly
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			WHERE %s
 			ORDER BY date
-		`, tbl), map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days")), map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando anomalia", err)
 		}
 		out := make([]AnomaliaRow, 0, len(rows))
@@ -302,10 +308,10 @@ func (s *Service) registerTemperatura(api huma.API) {
 			  ROUND(SUM(f.precipitation_mm), 1)  AS precip_total
 			FROM %s f
 			LEFT JOIN %s l ON f.location_id = l.location_id
-			WHERE f.date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			WHERE %s
 			GROUP BY f.city_name, f.mesoregion
 			ORDER BY f.city_name
-		`, dailyTbl, locsTbl), map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
+		`, dailyTbl, locsTbl, dateWindowClause("f.date", "days")), map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando mapa", err)
 		}
 		out := make([]MapaRow, 0, len(rows))
@@ -342,7 +348,10 @@ func (s *Service) registerTemperatura(api huma.API) {
 			  temp_media,
 			  temp_min_media,
 			  amplitude_media,
-			  precip_media_dia
+			  precip_media_dia,
+			  first_date,
+			  last_date,
+			  days_count
 			FROM %s
 			ORDER BY CASE estacao
 			  WHEN 'Verão' THEN 1
@@ -355,6 +364,11 @@ func (s *Service) registerTemperatura(api huma.API) {
 		}
 		out := make([]SazonalRow, 0, len(rows))
 		for _, r := range rows {
+			var daysCount *int64
+			if r.DaysCount.Valid {
+				v := r.DaysCount.Int64
+				daysCount = &v
+			}
 			out = append(out, SazonalRow{
 				Estacao:        r.Estacao,
 				TempMaxMedia:   bq.NullFloatPtr(r.TempMaxMedia),
@@ -362,6 +376,9 @@ func (s *Service) registerTemperatura(api huma.API) {
 				TempMinMedia:   bq.NullFloatPtr(r.TempMinMedia),
 				AmplitudeMedia: bq.NullFloatPtr(r.AmplitudeMedia),
 				PrecipMediaDia: bq.NullFloatPtr(r.PrecipMediaDia),
+				FirstDate:      bq.NullDatePtr(r.FirstDate),
+				LastDate:       bq.NullDatePtr(r.LastDate),
+				DaysCount:      daysCount,
 			})
 		}
 		return &struct{ Body SazonalResponse }{Body: SazonalResponse{Rows: out}}, nil

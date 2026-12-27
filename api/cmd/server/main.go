@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -60,8 +59,7 @@ func main() {
 	renderer.RegisterRoutes(router)
 	web.RegisterReadyRoute(router, bqClient.Ready)
 
-	humaCfg := huma.DefaultConfig("Weather Analytics — API", "1.0.0")
-	humaCfg.Info.Description = "Camada de serving do dashboard: páginas SSR (html/template) + endpoints JSON (/api/v1/*)."
+	humaCfg := handlers.NewHumaConfig()
 	api := humachi.New(router, humaCfg)
 
 	svc := handlers.NewService(bqClient)

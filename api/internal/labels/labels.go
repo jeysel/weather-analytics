@@ -8,6 +8,10 @@ var AlertTypePT = map[string]string{
 	"precip_anomaly": "Anomalia de Precipitação",
 	"heat_anomaly":   "Anomalia de Calor",
 	"heavy_rain":     "Chuva Forte",
+	"extreme_heat":   "Calor extremo",
+	"frost":          "Geada",
+	"high_winds":     "Vento forte",
+	"extreme_uv":     "UV extremo",
 }
 
 var SeverityPT = map[string]string{

@@ -24,6 +24,8 @@ type MesRow struct {
 	PrecipAcumulada *float64 `json:"precip_acumulada"`
 	DiasChuva       int64    `json:"dias_chuva"`
 	VentoMaximo     *float64 `json:"vento_maximo"`
+	DiasComDado     int64    `json:"dias_com_dado"`
+	DiasNoPeriodo   int64    `json:"dias_no_periodo"`
 }
 
 type MensalAgg struct {
@@ -37,9 +39,11 @@ type MensalAgg struct {
 }
 
 type RelatorioMensalResponse struct {
-	Meses      []MesRow    `json:"meses"`
-	Subtotais  []MensalAgg `json:"subtotais"`
-	TotalGeral *MensalAgg  `json:"total_geral"`
+	Meses           []MesRow    `json:"meses"`
+	Subtotais       []MensalAgg `json:"subtotais"`
+	TotalGeral      *MensalAgg  `json:"total_geral"`
+	FimEfetivo      *string     `json:"fim_efetivo,omitempty"`
+	PeriodoLimitado bool        `json:"periodo_limitado,omitempty"`
 }
 
 type relatorioMensalInput struct {
@@ -64,6 +68,7 @@ type mesBQRow struct {
 	PrecipAcumulada bigquery.NullFloat64 `bigquery:"precip_acumulada"`
 	DiasChuva       int64                `bigquery:"dias_chuva"`
 	VentoMaximo     bigquery.NullFloat64 `bigquery:"vento_maximo"`
+	DiasComDado     int64                `bigquery:"dias_com_dado"`
 }
 
 type mensalSubBQRow struct {
@@ -113,12 +118,36 @@ func nextMonthFirstDay(d civil.Date) (civil.Date, error) {
 	return civil.Date{Year: d.Year, Month: d.Month + 1, Day: 1}, nil
 }
 
+// daysInMonthForPeriod calcula quantos dias pertencem ao mês no período fechado:
+// para o mês corrente (onde cai closedDate), conta apenas até o dia fechado (spec 040).
+func daysInMonthForPeriod(ym string, closedDate *civil.Date) int64 {
+	first, err := parseYearMonth(ym)
+	if err != nil {
+		return 0
+	}
+	next, err := nextMonthFirstDay(first)
+	if err != nil {
+		return 0
+	}
+	daysInMonth := int64(next.DaysSince(first))
+	if closedDate == nil {
+		return daysInMonth
+	}
+	if first.Year == closedDate.Year && first.Month == closedDate.Month {
+		return int64(closedDate.Day)
+	}
+	if first.After(*closedDate) {
+		return 0
+	}
+	return daysInMonth
+}
+
 const relMensalAggSQL = `
 	ROUND(AVG(temp_max_c), 1)                        AS temp_max_media,
 	ROUND(AVG(temp_min_c), 1)                        AS temp_min_media,
 	ROUND(AVG(temp_amplitude_c), 1)                  AS amplitude_media,
 	ROUND(SUM(precipitation_mm), 1)                  AS precip_acumulada,
-	COUNTIF(precipitation_mm > 0)                    AS dias_chuva,
+	COUNTIF(precipitation_mm >= @rain_threshold)     AS dias_chuva,
 	ROUND(MAX(wind_speed_max_kmh), 1)                AS vento_maximo
 `
 
@@ -154,19 +183,48 @@ func (s *Service) registerRelatorioMensal(api huma.API) {
 			}
 		}
 
+		closedStr, closedDateVal, err := s.closedAnchorDate(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var closedPtr *civil.Date
+		effectiveExcl := fimDateExcl
+		periodoLimitado := false
+		fimEfetivoStr := fimDateExcl.AddDays(-1).String()
+		if closedStr != nil {
+			closedPtr = &closedDateVal
+			closedExcl := closedDateVal.AddDays(1)
+			if fimDateExcl.After(closedExcl) {
+				effectiveExcl = closedExcl
+				periodoLimitado = true
+				fimEfetivoStr = closedDateVal.String()
+			}
+		}
+		if !inicioDate.Before(effectiveExcl) {
+			return &struct{ Body RelatorioMensalResponse }{
+				Body: RelatorioMensalResponse{
+					Meses:           []MesRow{},
+					Subtotais:       []MensalAgg{},
+					FimEfetivo:      &fimEfetivoStr,
+					PeriodoLimitado: periodoLimitado,
+				},
+			}, nil
+		}
+
 		placeholders := make([]string, len(in.Cidades))
 		params := map[string]any{
-			"inicio":        in.Inicio,
-			"fim":           in.Fim,
-			"inicio_date":   inicioDate,
-			"fim_date_excl": fimDateExcl,
+			"inicio":         in.Inicio,
+			"fim":            in.Fim,
+			"inicio_date":    inicioDate,
+			"fim_date_excl":  effectiveExcl,
+			"rain_threshold": rainDayThresholdMM,
 		}
 		for i, c := range in.Cidades {
 			key := fmt.Sprintf("c%d", i)
 			placeholders[i] = "@" + key
 			params[key] = c
 		}
-		// Filtro em `date` poda partições mensais no BigQuery (spec 033);
+		// Filtro em `date` poda partições mensais no BigQuery (spec 033) e limita ao dia fechado (spec 039);
 		// `year_month` é mantido por redundância e aproveitamento do cluster.
 		where := fmt.Sprintf(
 			"WHERE city_name IN (%s)\n  AND date >= @inicio_date\n  AND date < @fim_date_excl\n  AND year_month BETWEEN @inicio AND @fim",
@@ -180,7 +238,7 @@ func (s *Service) registerRelatorioMensal(api huma.API) {
 
 		var mesesBQ []mesBQRow
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
-			SELECT year_month, city_name, %s
+			SELECT year_month, city_name, COUNT(DISTINCT date) AS dias_com_dado, %s
 			FROM %s
 			%s
 			GROUP BY year_month, city_name
@@ -220,6 +278,8 @@ func (s *Service) registerRelatorioMensal(api huma.API) {
 				PrecipAcumulada: bq.NullFloatPtr(r.PrecipAcumulada),
 				DiasChuva:       r.DiasChuva,
 				VentoMaximo:     bq.NullFloatPtr(r.VentoMaximo),
+				DiasComDado:     r.DiasComDado,
+				DiasNoPeriodo:   daysInMonthForPeriod(r.YearMonth, closedPtr),
 			})
 		}
 
@@ -251,7 +311,13 @@ func (s *Service) registerRelatorioMensal(api huma.API) {
 		}
 
 		return &struct{ Body RelatorioMensalResponse }{
-			Body: RelatorioMensalResponse{Meses: meses, Subtotais: subs, TotalGeral: totalGeral},
+			Body: RelatorioMensalResponse{
+				Meses:           meses,
+				Subtotais:       subs,
+				TotalGeral:      totalGeral,
+				FimEfetivo:      &fimEfetivoStr,
+				PeriodoLimitado: periodoLimitado,
+			},
 		}, nil
 	})
 }

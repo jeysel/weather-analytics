@@ -51,9 +51,10 @@ type Client struct {
 	initMu sync.Mutex
 	client *bigquery.Client
 
-	metaMu    sync.RWMutex
-	metaCache map[string]cacheEntry
-	nowFunc   func() time.Time
+	metaMu      sync.RWMutex
+	metaCache   map[string]cacheEntry
+	nowFunc     func() time.Time
+	metaQueryFn func(ctx context.Context, sql string) (*string, error)
 
 	readyMu      sync.Mutex
 	readyExpires time.Time
@@ -177,7 +178,7 @@ type metaDateRow struct {
 	Val bigquery.NullDate `bigquery:"val"`
 }
 
-func (c *Client) cachedMeta(ctx context.Context, kind, table, expr string) (*string, error) {
+func (c *Client) cachedMeta(ctx context.Context, kind, table, expr, whereClause string) (*string, error) {
 	key := kind + ":" + table
 	now := c.nowFunc()
 
@@ -194,15 +195,26 @@ func (c *Client) cachedMeta(ctx context.Context, kind, table, expr string) (*str
 	if err != nil {
 		return nil, err
 	}
-	var rows []metaDateRow
-	if err := c.QueryInto(ctx, fmt.Sprintf("SELECT %s AS val FROM %s", expr, tblRef), nil, &rows); err != nil {
-		return nil, err
+	sql := fmt.Sprintf("SELECT %s AS val FROM %s", expr, tblRef)
+	if whereClause != "" {
+		sql += " WHERE " + whereClause
 	}
 
 	var val *string
-	if len(rows) > 0 && rows[0].Val.Valid {
-		s := rows[0].Val.Date.String()
-		val = &s
+	if c.metaQueryFn != nil {
+		val, err = c.metaQueryFn(ctx, sql)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		var rows []metaDateRow
+		if err := c.QueryInto(ctx, sql, nil, &rows); err != nil {
+			return nil, err
+		}
+		if len(rows) > 0 && rows[0].Val.Valid {
+			s := rows[0].Val.Date.String()
+			val = &s
+		}
 	}
 
 	if c.cfg.MetaTTL > 0 {
@@ -216,14 +228,23 @@ func (c *Client) cachedMeta(ctx context.Context, kind, table, expr string) (*str
 	return val, nil
 }
 
-// MaxDate retorna MAX(date) em formato "YYYY-MM-DD" com cache TTL thread-safe.
+// ClosedDayWhereClause define o dia fechado ancorado no dado gravado (spec 039):
+// exclui o dia corrente cuja coleta roda pela manhã com previsão parcial.
+const ClosedDayWhereClause = "date < DATE(_extracted_at, 'America/Sao_Paulo')"
+
+// MaxDate retorna o maior date fechado (para mart_climate__daily_facts) ou MAX(date)
+// em formato "YYYY-MM-DD" com cache TTL thread-safe.
 func (c *Client) MaxDate(ctx context.Context, table string) (*string, error) {
-	return c.cachedMeta(ctx, "max_date", table, "MAX(date)")
+	where := ""
+	if table == "mart_climate__daily_facts" {
+		where = ClosedDayWhereClause
+	}
+	return c.cachedMeta(ctx, "max_date", table, "MAX(date)", where)
 }
 
 // MinDate retorna MIN(date) em formato "YYYY-MM-DD" com cache TTL thread-safe.
 func (c *Client) MinDate(ctx context.Context, table string) (*string, error) {
-	return c.cachedMeta(ctx, "min_date", table, "MIN(date)")
+	return c.cachedMeta(ctx, "min_date", table, "MIN(date)", "")
 }
 
 // Ready testa conectividade com BigQuery (SELECT 1, 0 bytes, timeout 3s),

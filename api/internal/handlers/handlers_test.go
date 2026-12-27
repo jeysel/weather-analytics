@@ -13,7 +13,6 @@ import (
 
 	"cloud.google.com/go/bigquery"
 	"cloud.google.com/go/civil"
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 )
@@ -65,8 +64,7 @@ func strP(s string) *string { return &s }
 func setupTestAPI(t *testing.T, runner *fakeBQ) http.Handler {
 	t.Helper()
 	r := chi.NewRouter()
-	humaCfg := huma.DefaultConfig("Weather Analytics — API", "1.0.0")
-	api := humachi.New(r, humaCfg)
+	api := humachi.New(r, NewHumaConfig())
 	svc := NewService(runner)
 	svc.RegisterAll(api)
 	return r
@@ -93,9 +91,11 @@ func defaultFakeBQ() *fakeBQ {
 				return assignSlice(dest, []cityNameRow{{CityName: "Florianópolis"}, {CityName: "Herval d'Oeste"}, {CityName: "Joinville"}})
 			case *[]pipelineHealthBQRow:
 				return assignSlice(dest, []pipelineHealthBQRow{{
+					FirstDate:        bigquery.NullDate{Date: civil.Date{Year: 2026, Month: 8, Day: 23}, Valid: true},
 					LastExtractedAt:  bigquery.NullTimestamp{Timestamp: now, Valid: true},
-					TotalDailyRows:   bigquery.NullInt64{Int64: 1000, Valid: true},
-					CitiesOnLastDate: bigquery.NullInt64{Int64: 295, Valid: true},
+					TotalDailyRows:   bigquery.NullInt64{Int64: 27, Valid: true},
+					DistinctDays:     bigquery.NullInt64{Int64: 9, Valid: true},
+					CitiesOnLastDate: bigquery.NullInt64{Int64: 3, Valid: true},
 				}})
 			case *[]tempRankingBQRow:
 				return assignSlice(dest, []tempRankingBQRow{{
@@ -133,6 +133,9 @@ func defaultFakeBQ() *fakeBQ {
 					TempMinMedia:   bigquery.NullFloat64{Float64: 20.0, Valid: true},
 					AmplitudeMedia: bigquery.NullFloat64{Float64: 9.1, Valid: true},
 					PrecipMediaDia: bigquery.NullFloat64{Float64: 5.2, Valid: true},
+					FirstDate:      bigquery.NullDate{Date: civil.Date{Year: 2024, Month: 1, Day: 1}, Valid: true},
+					LastDate:       bigquery.NullDate{Date: d, Valid: true},
+					DaysCount:      bigquery.NullInt64{Int64: 270, Valid: true},
 				}})
 			case *[]precipRankingBQRow:
 				return assignSlice(dest, []precipRankingBQRow{{
@@ -158,6 +161,25 @@ func defaultFakeBQ() *fakeBQ {
 				return assignSlice(dest, []porTipoBQRow{{AlertType: "heavy_rain", Severity: "high", Qtd: 3}})
 			case *[]alertasMunicipioBQRow:
 				return assignSlice(dest, []alertasMunicipioBQRow{{CityName: "Joinville", Alertas: 3}})
+			case *[]countBQRow:
+				return assignSlice(dest, []countBQRow{{Total: 42}})
+			case *[]homeWeekBQRow:
+				return assignSlice(dest, []homeWeekBQRow{{
+					YearOffset:       0,
+					CityName:         "Florianópolis",
+					Mesoregion:       bigquery.NullString{StringVal: "Grande Florianópolis", Valid: true},
+					DaysCount:        7,
+					TempMaxAvg:       bigquery.NullFloat64{Float64: 28.5, Valid: true},
+					TempMinAvg:       bigquery.NullFloat64{Float64: 19.2, Valid: true},
+					PrecipSum:        bigquery.NullFloat64{Float64: 14.0, Valid: true},
+					TempMaxUltimoDia: bigquery.NullFloat64{Float64: 30.1, Valid: true},
+				}})
+			case *[]homeSerieBQRow:
+				return assignSlice(dest, []homeSerieBQRow{{
+					CurrentDate: bigquery.NullDate{Date: d, Valid: true},
+					YearOffset:  0,
+					TempMaxAvg:  bigquery.NullFloat64{Float64: 28.5, Valid: true},
+				}})
 			case *[]alertaRecenteBQRow:
 				return assignSlice(dest, []alertaRecenteBQRow{{
 					Date:      bigquery.NullDate{Date: d, Valid: true},
@@ -255,6 +277,7 @@ func defaultFakeBQ() *fakeBQ {
 					YearMonth:    "2026-09",
 					CityName:     "Florianópolis",
 					TempMaxMedia: bigquery.NullFloat64{Float64: 27.0, Valid: true},
+					DiasComDado:  1,
 				}})
 			case *[]mensalSubBQRow:
 				return assignSlice(dest, []mensalSubBQRow{{
@@ -267,16 +290,20 @@ func defaultFakeBQ() *fakeBQ {
 				}})
 			case *[]macroClimaBQRow:
 				return assignSlice(dest, []macroClimaBQRow{{
-					Mesoregion:   "Norte",
-					Municipios:   26,
-					TempMaxMedia: bigquery.NullFloat64{Float64: 26.5, Valid: true},
+					Mesoregion:           "Norte",
+					Municipios:           26,
+					TempMaxMedia:         bigquery.NullFloat64{Float64: 26.5, Valid: true},
+					PrecipAcumulada:      bigquery.NullFloat64{Float64: 1300.0, Valid: true},
+					PrecipAcumuladaMedia: bigquery.NullFloat64{Float64: 50.0, Valid: true},
 				}})
 			case *[]macroAlertaBQRow:
 				return assignSlice(dest, []macroAlertaBQRow{{Mesoregion: "Norte", Alertas: 4}})
 			case *[]macroTotalBQRow:
 				return assignSlice(dest, []macroTotalBQRow{{
-					Municipios:   295,
-					TempMaxMedia: bigquery.NullFloat64{Float64: 25.0, Valid: true},
+					Municipios:           295,
+					TempMaxMedia:         bigquery.NullFloat64{Float64: 25.0, Valid: true},
+					PrecipAcumulada:      bigquery.NullFloat64{Float64: 14750.0, Valid: true},
+					PrecipAcumuladaMedia: bigquery.NullFloat64{Float64: 50.0, Valid: true},
 				}})
 			case *[]extremosBQRow:
 				return assignSlice(dest, []extremosBQRow{{
@@ -321,6 +348,8 @@ func TestAll13DomainsAndOpenAPI(t *testing.T) {
 		"/api/v1/ref/daily-meta",
 		"/api/v1/ref/alerts-meta",
 		"/api/v1/ref/pipeline-health",
+		// 1b. home
+		"/api/v1/home/resumo",
 		// 2. temperatura
 		"/api/v1/temperatura/rankings?days=7",
 		"/api/v1/temperatura/tendencia-mesorregiao?days=7&meso=Norte",
@@ -447,6 +476,7 @@ func TestOpenAPIInventoryCoverage(t *testing.T) {
 		"/api/v1/ref/daily-meta":                    true,
 		"/api/v1/ref/alerts-meta":                   true,
 		"/api/v1/ref/pipeline-health":               true,
+		"/api/v1/home/resumo":                       true,
 		"/api/v1/temperatura/rankings":              true,
 		"/api/v1/temperatura/tendencia-mesorregiao": true,
 		"/api/v1/temperatura/anomalia":              true,
@@ -482,8 +512,8 @@ func TestOpenAPIInventoryCoverage(t *testing.T) {
 			t.Errorf("endpoint registrado sem cobertura no inventário (spec 026): %s", path)
 		}
 	}
-	if len(covered) != 33 {
-		t.Fatalf("esperados 33 endpoints no inventário, obtido %d", len(covered))
+	if len(covered) != 34 {
+		t.Fatalf("esperados 34 endpoints no inventário, obtido %d", len(covered))
 	}
 }
 

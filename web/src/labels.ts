@@ -19,6 +19,10 @@ export const ALERT_TYPE_PT: Record<string, string> = {
   precip_anomaly: "Anomalia de Precipitação",
   heat_anomaly: "Anomalia de Calor",
   heavy_rain: "Chuva Forte",
+  extreme_heat: "Calor extremo",
+  frost: "Geada",
+  high_winds: "Vento forte",
+  extreme_uv: "UV extremo",
 };
 
 export const SEVERITY_PT: Record<string, string> = {

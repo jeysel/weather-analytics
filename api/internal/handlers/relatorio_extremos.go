@@ -87,9 +87,9 @@ func (s *Service) registerRelatorioExtremos(api huma.API) {
 			  MAX_BY(STRUCT(city_name, date, ROUND(wind_speed_max_kmh, 1) AS valor), wind_speed_max_kmh) AS maior_vento,
 			  MAX_BY(STRUCT(city_name, date, ROUND(uv_index_max, 1) AS valor), uv_index_max)           AS maior_uv
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @dias DAY)
+			WHERE %s
 			  %s
-		`, tbl, clause), mergeParams(map[string]any{"max_date": anchorDate, "dias": int64(in.Dias)}, mesoParams), &rows); err != nil {
+		`, tbl, dateWindowClause("date", "dias"), clause), mergeParams(map[string]any{"max_date": anchorDate, "dias": int64(in.Dias)}, mesoParams), &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando extremos", err)
 		}
 

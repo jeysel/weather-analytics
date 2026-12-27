@@ -3,14 +3,16 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
 const (
-	DefaultPort               = "8000"
-	DefaultDataset            = "marts"
-	DefaultMetaTTLSeconds     = 300
-	DefaultMaxBytesBilled     = int64(1 << 30) // 1 GiB
+	DefaultPort           = "8000"
+	DefaultDataset        = "marts"
+	DefaultMetaTTLSeconds = 300
+	DefaultMaxBytesBilled = int64(1 << 30) // 1 GiB
+	DefaultPublicBaseURL  = "https://weather.jeysel.dev"
 )
 
 // Config centraliza as variáveis de ambiente da Serving API.
@@ -24,6 +26,7 @@ type Config struct {
 	MetaTTL         time.Duration
 	MaxBytesBilled  int64
 	StaticDir       string
+	PublicBaseURL   string
 }
 
 // FromEnv carrega a configuração do ambiente com os mesmos defaults da API anterior.
@@ -38,6 +41,7 @@ func FromEnv() Config {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytesBilled
 	}
+	baseURL := strings.TrimRight(envOr("PUBLIC_BASE_URL", DefaultPublicBaseURL), "/")
 
 	return Config{
 		Port:            envOr("PORT", DefaultPort),
@@ -49,6 +53,7 @@ func FromEnv() Config {
 		MetaTTL:         time.Duration(ttlSecs) * time.Second,
 		MaxBytesBilled:  maxBytes,
 		StaticDir:       os.Getenv("STATIC_DIR"),
+		PublicBaseURL:   baseURL,
 	}
 }
 

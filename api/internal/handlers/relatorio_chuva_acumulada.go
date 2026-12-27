@@ -73,17 +73,17 @@ func (s *Service) registerRelatorioChuvaAcumulada(api huma.API) {
 			SELECT
 			  city_name,
 			  mesoregion,
-			  ROUND(SUM(precipitation_mm), 1) AS precip_acumulada,
-			  COUNTIF(precipitation_mm > 0)   AS dias_chuva,
-			  ROUND(MAX(precipitation_mm), 1) AS maior_dia_mm,
-			  MAX_BY(date, precipitation_mm)  AS maior_dia_data
+			  ROUND(SUM(precipitation_mm), 1)                AS precip_acumulada,
+			  COUNTIF(precipitation_mm >= @rain_threshold)   AS dias_chuva,
+			  ROUND(MAX(precipitation_mm), 1)                AS maior_dia_mm,
+			  MAX_BY(date, precipitation_mm)                 AS maior_dia_data
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @dias DAY)
+			WHERE %s
 			  %s
 			  %s
 			GROUP BY city_name, mesoregion
 			ORDER BY precip_acumulada DESC, city_name
-		`, tbl, mesoClause, cidadeClause), mergeParams(map[string]any{"max_date": anchorDate, "dias": int64(in.Dias)}, mesoParams, cidadeParams), &rows); err != nil {
+		`, tbl, dateWindowClause("date", "dias"), mesoClause, cidadeClause), mergeParams(map[string]any{"max_date": anchorDate, "dias": int64(in.Dias), "rain_threshold": rainDayThresholdMM}, mesoParams, cidadeParams), &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando chuva acumulada", err)
 		}
 		out := make([]ChuvaAcumuladaRow, 0, len(rows))

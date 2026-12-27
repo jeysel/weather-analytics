@@ -23,6 +23,9 @@ type PipelineHealthResponse struct {
 	CitiesOnLastDate    int64      `json:"cities_on_last_date"`
 	TotalExpectedCities int        `json:"total_expected_cities"`
 	TotalDailyRows      int64      `json:"total_daily_rows"`
+	ExpectedDailyRows   int64      `json:"expected_daily_rows"`
+	CoveragePct         float64    `json:"coverage_pct"`
+	MissingDays         int64      `json:"missing_days"`
 }
 
 type mesoRow struct {
@@ -34,8 +37,10 @@ type cityNameRow struct {
 }
 
 type pipelineHealthBQRow struct {
+	FirstDate        bigquery.NullDate      `bigquery:"first_date"`
 	LastExtractedAt  bigquery.NullTimestamp `bigquery:"last_extracted_at"`
 	TotalDailyRows   bigquery.NullInt64     `bigquery:"total_daily_rows"`
+	DistinctDays     bigquery.NullInt64     `bigquery:"distinct_days"`
 	CitiesOnLastDate bigquery.NullInt64     `bigquery:"cities_on_last_date"`
 }
 
@@ -162,9 +167,9 @@ func (s *Service) registerRef(api huma.API) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando min_date", err)
 		}
-		maxD, err := s.bq.MaxDate(ctx, tableAlerts)
+		maxD, _, err := s.closedAnchorDate(ctx)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("erro consultando max_date", err)
+			return nil, err
 		}
 		return &struct{ Body DateMetaResponse }{Body: DateMetaResponse{MinDate: minD, MaxDate: maxD}}, nil
 	})
@@ -176,7 +181,7 @@ func (s *Service) registerRef(api huma.API) {
 		Summary:     "Observabilidade e frescor da camada marts",
 		Tags:        []string{"ref"},
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body PipelineHealthResponse }, error) {
-		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
+		anchorStr, anchorDate, err := s.closedAnchorDate(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -196,10 +201,13 @@ func (s *Service) registerRef(api huma.API) {
 		var rows []pipelineHealthBQRow
 		sql := fmt.Sprintf(`
 			SELECT
+			  MIN(date) AS first_date,
 			  MAX(_extracted_at) AS last_extracted_at,
 			  COUNT(*) AS total_daily_rows,
+			  COUNT(DISTINCT date) AS distinct_days,
 			  COUNT(DISTINCT IF(date = @max_date, location_id, NULL)) AS cities_on_last_date
 			FROM %s
+			WHERE date <= @max_date
 		`, tbl)
 		if err := s.bq.QueryInto(ctx, sql, map[string]any{"max_date": anchorDate}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando pipeline-health", err)
@@ -209,12 +217,33 @@ func (s *Service) registerRef(api huma.API) {
 			TotalExpectedCities: len(cidades),
 		}
 		if len(rows) > 0 {
-			resp.LastExtractedAt = bq.NullTimePtr(rows[0].LastExtractedAt)
-			if rows[0].CitiesOnLastDate.Valid {
-				resp.CitiesOnLastDate = rows[0].CitiesOnLastDate.Int64
+			r := rows[0]
+			resp.LastExtractedAt = bq.NullTimePtr(r.LastExtractedAt)
+			if r.CitiesOnLastDate.Valid {
+				resp.CitiesOnLastDate = r.CitiesOnLastDate.Int64
 			}
-			if rows[0].TotalDailyRows.Valid {
-				resp.TotalDailyRows = rows[0].TotalDailyRows.Int64
+			if r.TotalDailyRows.Valid {
+				resp.TotalDailyRows = r.TotalDailyRows.Int64
+			}
+			if r.FirstDate.Valid && len(cidades) > 0 {
+				spanDays := int64(anchorDate.DaysSince(r.FirstDate.Date)) + 1
+				if spanDays > 0 {
+					resp.ExpectedDailyRows = spanDays * int64(len(cidades))
+					if resp.ExpectedDailyRows > 0 {
+						pct := round1(float64(resp.TotalDailyRows) * 100.0 / float64(resp.ExpectedDailyRows))
+						if pct > 100 {
+							pct = 100
+						}
+						resp.CoveragePct = pct
+					}
+					distinctDays := int64(0)
+					if r.DistinctDays.Valid {
+						distinctDays = r.DistinctDays.Int64
+					}
+					if spanDays > distinctDays {
+						resp.MissingDays = spanDays - distinctDays
+					}
+				}
 			}
 		}
 		return &struct{ Body PipelineHealthResponse }{Body: resp}, nil

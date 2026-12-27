@@ -13,11 +13,11 @@ import (
 )
 
 type HorarioSerieRow struct {
-	ObservedAt          time.Time `json:"observed_at"`
-	TemperatureC        *float64  `json:"temperature_c"`
-	RelativeHumidityPct *float64  `json:"relative_humidity_pct"`
-	WindSpeedKmh        *float64  `json:"wind_speed_kmh"`
-	PrecipitationMM     *float64  `json:"precipitation_mm"`
+	ObservedAt          string   `json:"observed_at"`
+	TemperatureC        *float64 `json:"temperature_c"`
+	RelativeHumidityPct *float64 `json:"relative_humidity_pct"`
+	WindSpeedKmh        *float64 `json:"wind_speed_kmh"`
+	PrecipitationMM     *float64 `json:"precipitation_mm"`
 }
 
 type HorarioSerieResponse struct {
@@ -133,15 +133,15 @@ func (s *Service) registerHorario(api huma.API) {
 			       wind_speed_kmh, precipitation_mm
 			FROM %s
 			WHERE city_name = @city
-			  AND date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			  AND %s
 			ORDER BY observed_at
-		`, tbl), map[string]any{"city": in.City, "max_date": maxDt, "days": int64(in.Days)}, &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days")), map[string]any{"city": in.City, "max_date": maxDt, "days": int64(in.Days)}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando série horária", err)
 		}
 		out := make([]HorarioSerieRow, 0, len(rows))
 		for _, r := range rows {
 			out = append(out, HorarioSerieRow{
-				ObservedAt:          r.ObservedAt.UTC(),
+				ObservedAt:          r.ObservedAt.UTC().Format("2006-01-02T15:04:05"),
 				TemperatureC:        bq.NullFloatPtr(r.TemperatureC),
 				RelativeHumidityPct: bq.NullFloatPtr(r.RelativeHumidityPct),
 				WindSpeedKmh:        bq.NullFloatPtr(r.WindSpeedKmh),
@@ -182,10 +182,10 @@ func (s *Service) registerHorario(api huma.API) {
 			  ROUND(SUM(precipitation_mm) / NULLIF(COUNT(DISTINCT date), 0), 2) AS avg_precip_dia
 			FROM %s
 			WHERE city_name = @city
-			  AND date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			  AND %s
 			GROUP BY hour
 			ORDER BY hour
-		`, tbl), map[string]any{"city": in.City, "max_date": maxDt, "days": int64(in.Days)}, &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days")), map[string]any{"city": in.City, "max_date": maxDt, "days": int64(in.Days)}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando padrão 24h", err)
 		}
 		out := make([]Padrao24hRow, 0, len(rows))
