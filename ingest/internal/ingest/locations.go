@@ -124,3 +124,50 @@ func ChunkLocations(locations []Location, batchSize int) [][]Location {
 	}
 	return chunks
 }
+
+// FilterLocations valida e filtra a lista de municípios com base em uma lista
+// separada por vírgulas de location_id. Quando rawList é vazio, retorna todos os
+// municípios com slice de IDs nil (preservando o comportamento diário padrão).
+func FilterLocations(all []Location, rawList string) ([]Location, []string, error) {
+	trimmed := strings.TrimSpace(rawList)
+	if trimmed == "" {
+		return all, nil, nil
+	}
+
+	byID := make(map[string]Location, len(all))
+	for _, loc := range all {
+		byID[loc.ID] = loc
+	}
+
+	parts := strings.Split(trimmed, ",")
+	seen := make(map[string]struct{}, len(parts))
+	filtered := make([]Location, 0, len(parts))
+	ids := make([]string, 0, len(parts))
+	var invalid []string
+
+	for _, p := range parts {
+		id := strings.TrimSpace(p)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		loc, ok := byID[id]
+		if !ok {
+			invalid = append(invalid, id)
+			continue
+		}
+		filtered = append(filtered, loc)
+		ids = append(ids, id)
+	}
+
+	if len(invalid) > 0 {
+		return nil, nil, fmt.Errorf("location_id desconhecido(s) em -locations: %s", strings.Join(invalid, ", "))
+	}
+	if len(filtered) == 0 {
+		return nil, nil, errors.New("-locations informado sem nenhum location_id válido")
+	}
+	return filtered, ids, nil
+}

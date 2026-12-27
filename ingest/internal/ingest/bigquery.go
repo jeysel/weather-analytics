@@ -24,9 +24,11 @@ const (
 type Store interface {
 	EnsureDataset(ctx context.Context) error
 	EnsureTable(ctx context.Context, tableName string) error
-	DeleteWindow(ctx context.Context, tableName, startDate, endDate string) error
+	DeleteWindow(ctx context.Context, tableName, startDate, endDate string, locationIDs []string) error
 	InsertDaily(ctx context.Context, records []DailyRecord) error
 	InsertHourly(ctx context.Context, records []HourlyRecord) error
+	InsertDailyMissing(ctx context.Context, records []DailyRecord) error
+	InsertHourlyMissing(ctx context.Context, records []HourlyRecord) error
 	Close() error
 }
 
@@ -113,9 +115,10 @@ func (s *BQStore) EnsureTable(ctx context.Context, tableName string) error {
 	return nil
 }
 
-func (s *BQStore) DeleteWindow(ctx context.Context, tableName, startDate, endDate string) error {
-	tableID := fmt.Sprintf("%s.%s.%s", s.project, s.dataset, tableName)
-
+// BuildDeleteWindowSQL constrói o DML de DELETE da janela. Quando locationIDs é
+// vazio, gera o mesmo SQL da carga diária padrão. Quando preenchido, filtra
+// também por location_id IN UNNEST(@location_ids) para não afetar outros municípios.
+func BuildDeleteWindowSQL(tableID, tableName, startDate, endDate string, locationIDs []string) (string, []bigquery.QueryParameter) {
 	var dml string
 	var params []bigquery.QueryParameter
 	if tableName == TableDaily {
@@ -134,6 +137,16 @@ func (s *BQStore) DeleteWindow(ctx context.Context, tableName, startDate, endDat
 			{Name: "end_ts", Value: endDate + " 23:59:59"},
 		}
 	}
+	if len(locationIDs) > 0 {
+		dml += " AND `location_id` IN UNNEST(@location_ids)"
+		params = append(params, bigquery.QueryParameter{Name: "location_ids", Value: locationIDs})
+	}
+	return dml, params
+}
+
+func (s *BQStore) DeleteWindow(ctx context.Context, tableName, startDate, endDate string, locationIDs []string) error {
+	tableID := fmt.Sprintf("%s.%s.%s", s.project, s.dataset, tableName)
+	dml, params := BuildDeleteWindowSQL(tableID, tableName, startDate, endDate, locationIDs)
 
 	q := s.client.Query(dml)
 	q.Parameters = params
@@ -151,19 +164,60 @@ func (s *BQStore) DeleteWindow(ctx context.Context, tableName, startDate, endDat
 		return fmt.Errorf("erro executando DELETE em %s: %w", tableName, err)
 	}
 
-	slog.Info("Registros deletados", "table", tableName, "start", startDate, "end", endDate)
+	slog.Info("Registros deletados", "table", tableName, "start", startDate, "end", endDate, "locations_filter", len(locationIDs))
 	return nil
 }
 
 func (s *BQStore) InsertDaily(ctx context.Context, records []DailyRecord) error {
-	return s.loadNDJSON(ctx, TableDaily, records)
+	return s.loadNDJSON(ctx, TableDaily, records, bigquery.WriteAppend)
 }
 
 func (s *BQStore) InsertHourly(ctx context.Context, records []HourlyRecord) error {
-	return s.loadNDJSON(ctx, TableHourly, records)
+	return s.loadNDJSON(ctx, TableHourly, records, bigquery.WriteAppend)
 }
 
-func (s *BQStore) loadNDJSON(ctx context.Context, tableName string, records any) error {
+func (s *BQStore) InsertDailyMissing(ctx context.Context, records []DailyRecord) error {
+	return s.mergeMissing(ctx, TableDaily, "date", records)
+}
+
+func (s *BQStore) InsertHourlyMissing(ctx context.Context, records []HourlyRecord) error {
+	return s.mergeMissing(ctx, TableHourly, "timestamp", records)
+}
+
+func (s *BQStore) mergeMissing(ctx context.Context, tableName, timeCol string, records any) error {
+	stagingName := fmt.Sprintf("_tmp_%s_%d", tableName, time.Now().UnixNano())
+	if err := s.loadNDJSON(ctx, stagingName, records, bigquery.WriteTruncate); err != nil {
+		return err
+	}
+	defer func() {
+		_ = s.client.Dataset(s.dataset).Table(stagingName).Delete(ctx)
+	}()
+
+	destID := fmt.Sprintf("%s.%s.%s", s.project, s.dataset, tableName)
+	srcID := fmt.Sprintf("%s.%s.%s", s.project, s.dataset, stagingName)
+	dml := fmt.Sprintf(
+		"MERGE `%s` T USING `%s` S ON T.location_id = S.location_id AND T.%s = S.%s WHEN NOT MATCHED THEN INSERT ROW",
+		destID, srcID, timeCol, timeCol,
+	)
+
+	q := s.client.Query(dml)
+	q.Location = s.location
+	job, err := q.Run(ctx)
+	if err != nil {
+		return fmt.Errorf("erro iniciando MERGE WHEN NOT MATCHED em %s: %w", tableName, err)
+	}
+	status, err := job.Wait(ctx)
+	if err != nil {
+		return fmt.Errorf("erro aguardando MERGE em %s: %w", tableName, err)
+	}
+	if err := status.Err(); err != nil {
+		return fmt.Errorf("erro executando MERGE em %s: %w", tableName, err)
+	}
+	slog.Info("Registros ausentes inseridos sem sobrescrever existentes", "table", tableName)
+	return nil
+}
+
+func (s *BQStore) loadNDJSON(ctx context.Context, tableName string, records any, disposition bigquery.TableWriteDisposition) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	var count int
@@ -192,7 +246,14 @@ func (s *BQStore) loadNDJSON(ctx context.Context, tableName string, records any)
 		return nil
 	}
 
-	schema, err := tableSchema(tableName)
+	schemaTable := tableName
+	switch records.(type) {
+	case []DailyRecord:
+		schemaTable = TableDaily
+	case []HourlyRecord:
+		schemaTable = TableHourly
+	}
+	schema, err := tableSchema(schemaTable)
 	if err != nil {
 		return err
 	}
@@ -202,7 +263,7 @@ func (s *BQStore) loadNDJSON(ctx context.Context, tableName string, records any)
 	src.Schema = schema
 
 	loader := s.client.Dataset(s.dataset).Table(tableName).LoaderFrom(src)
-	loader.WriteDisposition = bigquery.WriteAppend
+	loader.WriteDisposition = disposition
 	loader.Location = s.location
 
 	job, err := loader.Run(ctx)

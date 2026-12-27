@@ -15,6 +15,7 @@ const (
 	DefaultBQLocation     = "southamerica-east1"
 	DefaultConcurrency    = 4
 	DefaultMaxRetries     = 3
+	DefaultChunkDays      = 31
 )
 
 const (
@@ -24,6 +25,15 @@ const (
 
 	DailyVars = "temperature_2m_max,temperature_2m_min,precipitation_sum," +
 		"rain_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max"
+
+	// Variáveis suportadas pela Archive API (ERA5): omite visibility e uv_index_max
+	// para que permaneçam NULL no BigQuery em vez de falhar a requisição ou gravar zero.
+	ArchiveHourlyVars = "temperature_2m,relative_humidity_2m,precipitation," +
+		"wind_speed_10m,wind_direction_10m,surface_pressure," +
+		"cloud_cover,weather_code"
+
+	ArchiveDailyVars = "temperature_2m_max,temperature_2m_min,precipitation_sum," +
+		"rain_sum,wind_speed_10m_max,sunrise,sunset"
 )
 
 // Config concentra toda a configuração operacional do CLI de ingestão.

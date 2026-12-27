@@ -107,16 +107,29 @@ func (c *OpenMeteoClient) FetchForecastBatch(
 		lons[i] = strconv.FormatFloat(loc.Lon, 'f', -1, 64)
 	}
 
+	isArchive := strings.HasSuffix(c.BaseURL, "/archive")
+	hourlyVars := HourlyVars
+	dailyVars := DailyVars
+	if isArchive {
+		hourlyVars = ArchiveHourlyVars
+		dailyVars = ArchiveDailyVars
+	}
+
 	params := url.Values{}
 	params.Set("latitude", strings.Join(lats, ","))
 	params.Set("longitude", strings.Join(lons, ","))
-	params.Set("hourly", HourlyVars)
-	params.Set("daily", DailyVars)
+	params.Set("hourly", hourlyVars)
+	params.Set("daily", dailyVars)
 	params.Set("timezone", "America/Sao_Paulo")
 	params.Set("start_date", startDate)
 	params.Set("end_date", endDate)
 
-	endpoint := fmt.Sprintf("%s/forecast?%s", c.BaseURL, params.Encode())
+	var endpoint string
+	if isArchive || strings.HasSuffix(c.BaseURL, "/forecast") {
+		endpoint = fmt.Sprintf("%s?%s", c.BaseURL, params.Encode())
+	} else {
+		endpoint = fmt.Sprintf("%s/forecast?%s", c.BaseURL, params.Encode())
+	}
 
 	var lastErr error
 	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
