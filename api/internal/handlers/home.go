@@ -215,9 +215,9 @@ func BuildHomeHeadline(in HomeHeadlineInput) HomeManchete {
 		}
 	}
 
-	texto := "Os indicadores de temperatura e chuva permaneceram próximos à faixa observada nos anos anteriores."
+	texto := "Os indicadores de temperatura e chuva permaneceram próximos à faixa estimada nos anos anteriores."
 	if in.TempMaxAtual != nil && in.TempMaxTipico != nil {
-		texto = fmt.Sprintf("A máxima média foi de %s °C, próxima dos %s °C observados na mesma semana desde %d.", fmtPT1(*in.TempMaxAtual), fmtPT1(*in.TempMaxTipico), primeiroAno)
+		texto = fmt.Sprintf("A máxima média foi de %s °C, próxima dos %s °C estimados na mesma semana desde %d.", fmtPT1(*in.TempMaxAtual), fmtPT1(*in.TempMaxTipico), primeiroAno)
 	}
 	return HomeManchete{
 		Tipo:   "neutra",
@@ -259,25 +259,48 @@ func BuildHomeSubtitles(serie []HomeSerieItem, macros []HomeMacrorregiaoItem, an
 
 	macroTitle := "Máxima média da semana por macrorregião"
 	if len(anos) >= homeMinHistoryYears && len(macros) >= 2 {
-		var top, bottom *HomeMacrorregiaoItem
-		for i := range macros {
-			m := &macros[i]
-			if m.Diferenca == nil {
-				continue
-			}
-			if top == nil || *m.Diferenca > *top.Diferenca {
-				top = m
-			}
-			if bottom == nil || *m.Diferenca < *bottom.Diferenca {
-				bottom = m
+		diffByName := make(map[string]float64, len(macros))
+		for _, m := range macros {
+			if m.Diferenca != nil {
+				diffByName[m.Macrorregiao] = *m.Diferenca
 			}
 		}
-		if top != nil && bottom != nil && (*top.Diferenca-*bottom.Diferenca) >= 1.5 {
-			if *top.Diferenca >= 1.5 {
-				macroTitle = fmt.Sprintf("%s teve o maior aquecimento da semana", top.Macrorregiao)
-			} else if *bottom.Diferenca <= -1.5 {
-				macroTitle = fmt.Sprintf("%s teve o maior resfriamento da semana", bottom.Macrorregiao)
+
+		// Regra de grupos: só cita "litoral e Vale" vs "Oeste" se TODAS as regiões
+		// citadas superarem TODAS as do outro grupo (com aquecimento relevante).
+		litoralVale := []string{
+			"Grande Florianópolis",
+			"Vale do Itajaí",
+			"Foz do Rio Itajaí / Nordeste",
+			"Sul Catarinense",
+		}
+		oeste := []string{"Grande Oeste", "Meio Oeste"}
+
+		minLitoral, okLit := math.Inf(1), true
+		for _, name := range litoralVale {
+			v, ok := diffByName[name]
+			if !ok {
+				okLit = false
+				break
 			}
+			if v < minLitoral {
+				minLitoral = v
+			}
+		}
+		maxOeste, okOes := math.Inf(-1), true
+		for _, name := range oeste {
+			v, ok := diffByName[name]
+			if !ok {
+				okOes = false
+				break
+			}
+			if v > maxOeste {
+				maxOeste = v
+			}
+		}
+
+		if okLit && okOes && minLitoral > maxOeste && minLitoral >= 1.5 {
+			macroTitle = "O litoral e o Vale esquentaram mais que o Oeste"
 		}
 	}
 

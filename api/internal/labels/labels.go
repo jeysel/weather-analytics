@@ -4,10 +4,10 @@ package labels
 // Devem manter paridade exata chave -> valor com web/src/labels.ts.
 
 var AlertTypePT = map[string]string{
-	"cold_anomaly":   "Anomalia de Frio",
-	"precip_anomaly": "Anomalia de Precipitação",
-	"heat_anomaly":   "Anomalia de Calor",
-	"heavy_rain":     "Chuva Forte",
+	"cold_anomaly":   "Desvio de frio",
+	"precip_anomaly": "Desvio de chuva",
+	"heat_anomaly":   "Desvio de calor",
+	"heavy_rain":     "Chuva forte",
 	"extreme_heat":   "Calor extremo",
 	"frost":          "Geada",
 	"high_winds":     "Vento forte",

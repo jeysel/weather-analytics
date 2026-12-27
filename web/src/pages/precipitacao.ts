@@ -275,8 +275,8 @@ export function initPrecipitacao(): void {
       const titulo = document.getElementById("precip-ranking-titulo");
       if (titulo !== null) {
         titulo.textContent = meso === "Todas"
-          ? `Maiores acumulados de chuva — últimos ${days} dias (Top 25)`
-          : `Chuva acumulada em ${meso} — últimos ${days} dias`;
+          ? `Maiores acumulados de chuva nos últimos ${days} dias`
+          : `Chuva acumulada em ${meso} nos últimos ${days} dias`;
       }
       const tableEl = document.getElementById("tabela-precip") as HTMLTableElement | null;
       const emptyEl = document.getElementById("precip-tabela-vazio");

@@ -187,8 +187,9 @@ export function initRelatorioMensal(): void {
     if (cobAvisoEl) {
       if (parciais.length > 0) {
         cobAvisoEl.hidden = false;
-        cobAvisoEl.textContent =
-          `${parciais.length} linha(s) possuem cobertura parcial no período; verifique a coluna Cobertura antes de comparar acumulados.`;
+        cobAvisoEl.textContent = parciais.length === 1
+          ? "1 mês possui cobertura parcial no período; verifique a coluna Cobertura antes de comparar acumulados."
+          : `${parciais.length} meses possuem cobertura parcial no período; verifique a coluna Cobertura antes de comparar acumulados.`;
       } else {
         cobAvisoEl.hidden = true;
         cobAvisoEl.textContent = "";

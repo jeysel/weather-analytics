@@ -120,6 +120,40 @@ func TestBuildHomeHeadlineRules(t *testing.T) {
 	})
 }
 
+func TestBuildHomeSubtitles_MacroGroupRule(t *testing.T) {
+	anos := []int{2021, 2022, 2023, 2024, 2025}
+
+	t.Run("todas do litoral e Vale superam todas do Oeste", func(t *testing.T) {
+		macros := []HomeMacrorregiaoItem{
+			{Macrorregiao: "Grande Florianópolis", Diferenca: floatP(5.2)},
+			{Macrorregiao: "Vale do Itajaí", Diferenca: floatP(4.8)},
+			{Macrorregiao: "Foz do Rio Itajaí / Nordeste", Diferenca: floatP(4.5)},
+			{Macrorregiao: "Sul Catarinense", Diferenca: floatP(4.1)},
+			{Macrorregiao: "Meio Oeste", Diferenca: floatP(3.0)},
+			{Macrorregiao: "Grande Oeste", Diferenca: floatP(2.4)},
+		}
+		_, sub := BuildHomeSubtitles(nil, macros, anos)
+		if sub != "O litoral e o Vale esquentaram mais que o Oeste" {
+			t.Fatalf("esperado titulo conclusivo, obtido: %q", sub)
+		}
+	})
+
+	t.Run("Vale do Itajai em ultimo volta para titulo descritivo", func(t *testing.T) {
+		macros := []HomeMacrorregiaoItem{
+			{Macrorregiao: "Grande Florianópolis", Diferenca: floatP(5.2)},
+			{Macrorregiao: "Foz do Rio Itajaí / Nordeste", Diferenca: floatP(4.5)},
+			{Macrorregiao: "Sul Catarinense", Diferenca: floatP(4.1)},
+			{Macrorregiao: "Meio Oeste", Diferenca: floatP(3.0)},
+			{Macrorregiao: "Grande Oeste", Diferenca: floatP(2.4)},
+			{Macrorregiao: "Vale do Itajaí", Diferenca: floatP(1.1)},
+		}
+		_, sub := BuildHomeSubtitles(nil, macros, anos)
+		if sub != "Máxima média da semana por macrorregião" {
+			t.Fatalf("com Vale do Itajai em ultimo deve usar titulo descritivo, obtido: %q", sub)
+		}
+	})
+}
+
 func TestBuildHomeSubtitles(t *testing.T) {
 	anos := []int{2021, 2022, 2023}
 	serieSuperou := []HomeSerieItem{
@@ -130,14 +164,18 @@ func TestBuildHomeSubtitles(t *testing.T) {
 	}
 	macrosDiff := []HomeMacrorregiaoItem{
 		{Macrorregiao: "Grande Florianópolis", Atual: floatP(34.1), Tipica: floatP(27.7), Diferenca: floatP(6.4)},
+		{Macrorregiao: "Vale do Itajaí", Atual: floatP(33.5), Tipica: floatP(27.7), Diferenca: floatP(5.8)},
+		{Macrorregiao: "Foz do Rio Itajaí / Nordeste", Atual: floatP(33.2), Tipica: floatP(27.5), Diferenca: floatP(5.7)},
+		{Macrorregiao: "Sul Catarinense", Atual: floatP(32.5), Tipica: floatP(27.6), Diferenca: floatP(4.9)},
+		{Macrorregiao: "Meio Oeste", Atual: floatP(31.5), Tipica: floatP(28.0), Diferenca: floatP(3.5)},
 		{Macrorregiao: "Grande Oeste", Atual: floatP(31.7), Tipica: floatP(29.0), Diferenca: floatP(2.7)},
 	}
 	sTitle, mTitle := BuildHomeSubtitles(serieSuperou, macrosDiff, anos)
 	if !strings.Contains(sTitle, "4 dias") {
 		t.Fatalf("esperado subtítulo conclusivo de 4 dias, obtido: %q", sTitle)
 	}
-	if !strings.Contains(mTitle, "Grande Florianópolis") {
-		t.Fatalf("esperado subtítulo conclusivo da macrorregião, obtido: %q", mTitle)
+	if mTitle != "O litoral e o Vale esquentaram mais que o Oeste" {
+		t.Fatalf("esperado subtítulo conclusivo de grupo, obtido: %q", mTitle)
 	}
 
 	// Sem histórico -> títulos descritivos neutros

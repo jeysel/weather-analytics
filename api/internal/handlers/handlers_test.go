@@ -418,7 +418,7 @@ func TestAlertasTranslationAndValidationErrors(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("JSON inválido: %v", err)
 	}
-	if len(resp.Rows) != 1 || resp.Rows[0].AlertTypePT != "Chuva Forte" || resp.Rows[0].SeverityPT != "Alta" {
+	if len(resp.Rows) != 1 || resp.Rows[0].AlertTypePT != "Chuva forte" || resp.Rows[0].SeverityPT != "Alta" {
 		t.Fatalf("tradução inesperada: %+v", resp.Rows)
 	}
 

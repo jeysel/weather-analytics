@@ -14,19 +14,22 @@
       acessível sem depender de ferramentas proprietárias de BI.
     </p>
     <p class="prose">
-      O projeto foi desenhado para operar com custo mínimo em nuvem, código aberto e rastreabilidade completa: cada métrica,
-      correção e decisão de interface nasce em uma especificação pública antes de virar código.
+      O projeto usa código aberto e rastreabilidade por especificações: cada métrica, correção e mudança de interface nasce
+      em uma spec numerada em <code>docs/specs/</code> antes de virar código.
     </p>
   </section>
 
   <section class="section-block">
     <h2>Papel da pessoa e dos agentes</h2>
+    <p class="prose">
+      <strong>Especificação e revisão de Jeysel Pacheco Bastos, com implementação por agentes de IA.</strong>
+    </p>
     <div class="editorial-grid-2">
       <div>
         <h3>Responsabilidade humana</h3>
         <ul class="editorial-list">
           <li>Definir o problema, os critérios de qualidade e as regras imutáveis em <code>docs/memory/constitution.md</code>.</li>
-          <li>Revisar especificações, aprovar decisões arquiteturais e conferir o comportamento visual e numérico em cada entrega.</li>
+          <li>Revisar especificações, aprovar decisões arquiteturais (ADRs) e conferir o comportamento visual e numérico em cada entrega.</li>
           <li>Decidir prioridades, limites de escopo e quando promover uma imagem para produção.</li>
         </ul>
       </div>
@@ -43,7 +46,7 @@
 
   <section class="section-block">
     <h2>Arquitetura</h2>
-    <p class="section-note">Fluxo diário de ponta a ponta, da coleta à entrega em uma única imagem de contêiner.</p>
+    <p class="section-note">Fluxo diário de ponta a ponta em duas imagens Docker separadas: pipeline (ingestão + dbt) e API/frontend.</p>
     <div class="arch-flow" role="region" aria-label="Diagrama de arquitetura do Weather Analytics">
       <div class="arch-step">
         <p class="arch-step-kicker">1. Origem</p>
@@ -52,27 +55,27 @@
       </div>
       <div class="arch-arrow" aria-hidden="true">→</div>
       <div class="arch-step">
-        <p class="arch-step-kicker">2. Ingestão</p>
-        <h3>Go (Cloud Run Jobs)</h3>
-        <p>Coleta diária idempotente, gravação em lote no BigQuery e controle de carga sem servidor permanente.</p>
+        <p class="arch-step-kicker">2. Pipeline agendado</p>
+        <h3>Cron + Docker (Go + dbt)</h3>
+        <p>Imagem <code>pipeline/Dockerfile</code> executada por cron via <code>pipeline/run_pipeline.sh</code>: coleta em lotes (<code>weather-ingest</code>) e grava no BigQuery.</p>
       </div>
       <div class="arch-arrow" aria-hidden="true">→</div>
       <div class="arch-step">
         <p class="arch-step-kicker">3. Modelagem</p>
         <h3>BigQuery + dbt</h3>
-        <p>Camadas <code>staging</code>, <code>intermediate</code> e <code>marts</code> particionados por mês e testados com dbt.</p>
+        <p>Camadas <code>staging</code>, <code>intermediate</code> e <code>marts</code> executadas em ordem de DAG por <code>dbt build</code>, com testes de esquema e singulares.</p>
       </div>
       <div class="arch-arrow" aria-hidden="true">→</div>
       <div class="arch-step">
         <p class="arch-step-kicker">4. API</p>
         <h3>Go + Huma (OpenAPI 3.1)</h3>
-        <p>Endpoints tipados com <code>MaxBytesBilled</code>, cache em memória com TTL e recorte de dia fechado.</p>
+        <p>Imagem <code>Dockerfile</code> (<code>distroless</code>) com 34 endpoints tipados, <code>MaxBytesBilled</code>, cache em memória com TTL e recorte de dia fechado.</p>
       </div>
       <div class="arch-arrow" aria-hidden="true">→</div>
       <div class="arch-step">
         <p class="arch-step-kicker">5. Interface</p>
         <h3>HTML + TypeScript + ECharts</h3>
-        <p>Templates embarcados no binário Go, código dividido por página e contêiner compatível com <code>--read-only</code>.</p>
+        <p>Templates embarcados no binário Go, divisão de código por página e execução compatível com <code>--read-only</code>.</p>
       </div>
     </div>
   </section>
@@ -80,28 +83,28 @@
   <section class="section-block">
     <h2>Uma spec do requisito à tela</h2>
     <p class="prose">
-      Exemplo real do ciclo completo: a <strong>Spec 028</strong> nasceu para reduzir o custo de leitura da tendência térmica
-      por macrorregião, trocando uma agregação diária sobre 295 municípios em tempo de consulta por um mart pré-agregado de
-      8 linhas por dia.
+      Exemplo real do ciclo completo: a <strong>Spec 028</strong> propôs um mart pré-agregado por macrorregião e dia
+      (8 linhas por dia em vez de 295, sem partição por ser tabela pequena) para simplificar a consulta dos gráficos regionais.
+      A medição dos bytes faturados antes e depois continua registrada como pendência na própria spec.
     </p>
     <ol class="trace-steps">
       <li>
         <strong>Requisito:</strong>
         <a href="https://github.com/jeysel/weather-analytics/tree/main/docs/specs/028-mart-mesorregiao-dia" target="_blank" rel="noopener noreferrer">Spec 028 (mart por macrorregião e dia)</a>
-        define a granularidade, o particionamento mensal e a preservação do contrato da API.
+        define a granularidade (<code>date</code> e <code>mesoregion</code>), a materialização como tabela sem partição e a preservação do contrato da API.
       </li>
       <li>
         <strong>Modelo dbt:</strong>
-        <code>mart_climate__mesoregion_daily</code> materializa as médias diárias por macrorregião com testes de chave e não-nulidade.
+        <code>mart_climate__mesoregion_daily</code> materializa as médias diárias sem arredondamento e as contagens de valores não nulos por macrorregião.
       </li>
       <li>
         <strong>Endpoint Go:</strong>
         <a href="/docs" target="_blank" rel="noopener noreferrer"><code>GET /api/v1/temperatura/tendencia-mesorregiao</code></a>
-        passa a consultar o novo mart mantendo a mesma estrutura JSON.
+        (além de <code>/temperatura/anomalia</code> e <code>/precipitacao/heatmap-mesorregiao</code>) consulta o novo mart mantendo a mesma estrutura JSON.
       </li>
       <li>
         <strong>Tela pública:</strong>
-        O gráfico de tendência térmica por macrorregião na página <a href="/temperatura">Temperatura</a> consome o endpoint diretamente.
+        O gráfico de tendência diária por macrorregião na página <a href="/temperatura">Temperatura</a> consome o endpoint diretamente.
       </li>
     </ol>
   </section>
@@ -109,10 +112,10 @@
   <section class="section-block">
     <h2>Qualidade e testes</h2>
     <ul class="editorial-list">
-      <li><strong>Backend Go (<code>go test -v -race ./...</code>):</strong> testes unitários e de regressão para dia fechado, janela exata de N dias, hora local sem deslocamento, tradução de todos os tipos de alerta contra <code>mart_climate.yml</code>, cobertura mensal, regras da manchete da Home, slugs únicos dos 295 municípios e contrato OpenAPI.</li>
-      <li><strong>Frontend TypeScript (<code>node --test</code> e <code>tsc</code>):</strong> verificação estrita de tipos e testes unitários de formatação pt-BR, exportação CSV com BOM e sincronização de filtros na URL.</li>
-      <li><strong>Transformação dbt:</strong> testes de esquema (<code>not_null</code>, <code>unique</code>, <code>accepted_values</code>) nos marts diários, horários, sazonais e de alertas.</li>
-      <li><strong>Operação:</strong> contêiner multi-stage sem credenciais embutidas, executável com sistema de arquivos somente leitura (<code>--read-only</code>) e verificação de saúde em <code>/health</code>.</li>
+      <li><strong>Backend Go (<code>go test -v -race ./...</code>):</strong> testes unitários e de regressão em <code>api/</code> e <code>ingest/</code> para dia fechado, janela exata de N dias, hora local sem deslocamento, tradução de todos os tipos de alerta contra <code>mart_climate.yml</code>, cobertura mensal, regras da manchete da Home, slugs únicos dos 295 municípios e contrato OpenAPI.</li>
+      <li><strong>Frontend TypeScript (<code>npm test</code> e <code>tsc</code>):</strong> verificação estrita de tipos e testes unitários com <code>node --test</code> para formatação pt-BR, exportação CSV com BOM e sincronização de filtros na URL.</li>
+      <li><strong>Transformação dbt:</strong> testes genéricos (<code>not_null</code>, <code>unique</code>, <code>accepted_values</code>, <code>accepted_range</code>) e singulares em <code>dbt/tests/</code>, além de <code>dbt source freshness</code>.</li>
+      <li><strong>Operação:</strong> duas imagens multi-stage sem credenciais embutidas; a imagem da API executa em <code>distroless</code> com <code>--read-only</code> e verificação de saúde em <code>/health</code>.</li>
     </ul>
   </section>
 
@@ -120,19 +123,19 @@
     <h2>Decisões registradas (ADRs)</h2>
     <ul class="editorial-list">
       <li>
-        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/001-hardening-ingestao-e-modelagem-dbt.md" target="_blank" rel="noopener noreferrer">ADR 001 — Hardening da ingestão e modelagem dbt</a>:
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/001-hardening-ingestao-e-modelagem-dbt.md" target="_blank" rel="noopener noreferrer">ADR 001: Hardening da ingestão e modelagem dbt</a>:
         padronização das camadas no BigQuery, particionamento e limites de varredura.
       </li>
       <li>
-        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/002-consolidacao-dashboard-e-melhorias-dataviz.md" target="_blank" rel="noopener noreferrer">ADR 002 — Consolidação do dashboard e melhorias de visualização</a>:
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/002-consolidacao-dashboard-e-melhorias-dataviz.md" target="_blank" rel="noopener noreferrer">ADR 002: Consolidação do dashboard e melhorias de visualização</a>:
         reorganização de páginas, tabelas responsivas e clareza de unidades.
       </li>
       <li>
-        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/003-migracao-ingestao-e-api-para-go.md" target="_blank" rel="noopener noreferrer">ADR 003 — Migração da ingestão e da API para Go</a>:
-        redução de memória, tempo de subida e unificação de API + frontend em um binário.
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/003-migracao-ingestao-e-api-para-go.md" target="_blank" rel="noopener noreferrer">ADR 003: Migração da ingestão e da API para Go</a>:
+        redução de memória, tempo de subida e unificação de API e frontend em um binário.
       </li>
       <li>
-        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/004-sistema-visual-editorial-e-troca-m3.md" target="_blank" rel="noopener noreferrer">ADR 004 — Sistema visual editorial e substituição do Material 3</a>:
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/004-sistema-visual-editorial-e-troca-m3.md" target="_blank" rel="noopener noreferrer">ADR 004: Sistema visual editorial e substituição do Material 3</a>:
         adoção de paleta própria de alto contraste, tipografia Archivo variável local e componentes sem framework.
       </li>
     </ul>

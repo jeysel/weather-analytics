@@ -102,7 +102,7 @@ func (s *Service) registerRelatorioExtremos(api huma.API) {
 			makeExtremoRow("Menor temperatura mínima (°C)", r.MenorTempMin),
 			makeExtremoRow("Maior amplitude térmica (°C)", r.MaiorAmplitude),
 			makeExtremoRow("Maior precipitação em 24 h (mm)", r.MaiorPrecip),
-			makeExtremoRow("Maior rajada de vento (km/h)", r.MaiorVento),
+			makeExtremoRow("Maior velocidade do vento (km/h)", r.MaiorVento),
 			makeExtremoRow("Maior índice UV", r.MaiorUV),
 		}
 		return &struct{ Body RelatorioExtremosResponse }{Body: RelatorioExtremosResponse{Rows: out}}, nil

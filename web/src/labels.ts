@@ -2,10 +2,10 @@
 // Paridade exata chave -> valor com api/internal/labels/labels.go (testado em labels_test.go).
 
 export const ALERT_TYPE_PT: Record<string, string> = {
-  cold_anomaly: "Anomalia de Frio",
-  precip_anomaly: "Anomalia de Precipitação",
-  heat_anomaly: "Anomalia de Calor",
-  heavy_rain: "Chuva Forte",
+  cold_anomaly: "Desvio de frio",
+  precip_anomaly: "Desvio de chuva",
+  heat_anomaly: "Desvio de calor",
+  heavy_rain: "Chuva forte",
   extreme_heat: "Calor extremo",
   frost: "Geada",
   high_winds: "Vento forte",
