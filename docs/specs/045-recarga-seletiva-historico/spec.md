@@ -1,0 +1,68 @@
+# Recarga seletiva do histórico (ingest + dbt)
+
+## Tipo
+[x] Nova feature  [x] Melhoria  [ ] Bug fix  [ ] Refatoração  [ ] Spec retroativa
+
+## Status
+[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+
+## Resumo
+Tornar a ingestão (`ingest/`) e os modelos incrementais (`dbt/`) seguros para preencher lacunas históricas específicas por período e por município, preservando 100% do comportamento da carga diária padrão e nunca sobrescrevendo dias já consolidados.
+
+## Contexto
+Em conferência pela API pública em 2026-12-27 foram observadas lacunas no histórico de `mart_climate__daily_facts`:
+- 620.496 linhas registradas contra 645.165 esperadas (295 municípios × 2.187 dias desde 2021-01-01).
+- Municípios conferidos tinham 2.136 datas de 2.187, com lacunas em **2026-04-17 a 2026-04-20** (4 dias) e **2026-06-03 a 2026-07-19** (47 dias).
+- Cinco municípios (**Tigrinhos, Tijucas, Timbé do Sul, Timbó e Timbó Grande**) não tinham registros em dezembro de 2021 a 2025 (início real a confirmar no BigQuery).
+
+O fluxo atual apresenta quatro riscos se usado para recarga seletiva:
+1. `BQStore.DeleteWindow` apaga o intervalo de datas para **todos** os municípios; recarregar 5 municípios apagaria os outros 290 da camada bruta.
+2. `mart_climate__daily_facts` lê apenas `MAX(date) - 35d` e `mart_climate__hourly_facts` lê apenas `MAX(observed_at) - 4d`; datas antigas nunca chegariam aos marts.
+3. Os `incremental_predicates` podam o destino em 90 dias (diário) e 30 dias (horário); qualquer linha antiga já existente seria duplicada pelo `MERGE`.
+4. A média móvel de 30 dias em `int_weather__daily_enriched` depende dos 29 dias anteriores na camada bruta; sem eles, `temp_anomaly_c` e `precip_anomaly_mm` sairiam distorcidos.
+
+### Fontes históricas da Open-Meteo (documentação oficial `open-meteo.com`)
+- **Historical Forecast API:** `https://historical-forecast-api.open-meteo.com/v1/forecast`. Mesmo contrato `/forecast` e variáveis da Forecast API (`temperature_2m_max`, `temperature_2m_min`, `precipitation_sum`, `rain_sum`, `wind_speed_10m_max`, `sunrise`, `sunset`, `uv_index_max` e horárias incluindo `visibility`). Cobertura global a partir de ~2021–2022 conforme modelo.
+- **Historical Weather / Archive API:** `https://archive-api.open-meteo.com/v1/archive`. Reanálise ERA5 desde `1940-01-01` (atraso ~5 dias). Não disponibiliza `uv_index_max` nem `visibility` (permanecem `NULL`).
+- **Limites gratuitos não comerciais:** até 10.000 chamadas/dia e 600 chamadas/minuto, sem chave de API.
+
+## Requirements (EARS)
+
+### Ingestão (`ingest/`)
+- **REQ-1:** WHEN `-locations` for informado com uma lista separada por vírgulas de `location_id`, THE system SHALL validar todos os IDs contra `locations.csv` (rejeitando ID desconhecido ou lista vazia) e coletar apenas os municípios solicitados. *(Teste: `TestFilterLocations`)*
+- **REQ-2:** WHEN `-locations` for informado, THE system SHALL filtrar o `DELETE` da camada bruta por `location_id IN UNNEST(@location_ids)` para nunca apagar dados de outros municípios. *(Teste: `TestDeleteWindowLocationsFilter`, `TestRunWithLocationsDoesNotDeleteOthers`)*
+- **REQ-3:** WHEN `-start` ou `-end` for informado, THE system SHALL exigir ambos juntos, validar formato `YYYY-MM-DD`, exigir `start <= end` e recusar qualquer data futura (`> hoje` em `America/Sao_Paulo`). *(Teste: `TestValidateDateRange`)*
+- **REQ-4:** WHEN `-dry-run` for informado, THE system SHALL exibir período, quantidade de municípios, blocos de dias, lotes e total estimado de chamadas HTTP, encerrando sem abrir conexão ou gravar no BigQuery. *(Teste: `TestRunDryRunDoesNotWrite`)*
+- **REQ-5:** WHEN um período exceder o tamanho do bloco (`-chunk-days`, padrão 31 em backfill), THE system SHALL dividir a coleta em blocos contíguos de dias, respeitando pausas/rate limit e retry com `Retry-After`. *(Teste: `TestSplitDateChunks`)*
+- **REQ-6:** WHEN `-skip-existing` for informado (ex.: para aquecimento dos 29 dias anteriores à lacuna), THE system SHALL não executar `DELETE` na camada bruta e inserir apenas linhas cuja chave `(location_id, date)` ou `(location_id, timestamp)` ainda não exista no destino (ou via `MERGE WHEN NOT MATCHED`). *(Teste: `TestRunSkipExistingDoesNotDelete`)*
+- **REQ-7:** WHEN a origem histórica não disponibilizar uma variável (ex.: `uv_index_max` ou `visibility` na Archive API), THE system SHALL manter o campo `NULL`, nunca preenchendo com zero, e adaptar os parâmetros solicitados quando `OPEN_METEO_API_BASE` apontar para `/archive`. *(Teste: `TestArchiveEndpointOmitsUnsupportedVarsAndKeepsNull`)*
+- **REQ-8:** WHEN nenhuma flag nova (`-locations`, `-start`, `-end`, `-dry-run`, `-skip-existing`, `-chunk-days`) for informada, THE system SHALL preservar exatamente o comportamento atual da carga diária (`-days 2`, todos os municípios, `DeleteWindow` sem filtro de `location_id`). *(Teste: `TestRunDailyDefaultBehaviorUnchanged`)*
+
+### dbt (`dbt/`)
+- **REQ-9:** WHEN `backfill_start` e `backfill_end` não forem passados em `--vars`, THE system SHALL compilar SQL idêntico ao atual para `mart_climate__daily_facts` e `mart_climate__hourly_facts`. *(Teste: comparação de SQL compilado anexada nesta spec + `dbt parse`)*
+- **REQ-10:** WHEN `backfill_start` e `backfill_end` forem passados em `--vars`, THE system SHALL filtrar a leitura e o `incremental_predicates` do destino pelo mesmo intervalo `[backfill_start, backfill_end]`, inserindo **apenas linhas que não existem no destino** (`NOT EXISTS`) sem sobrescrever dias já consolidados. *(Teste: comparação de SQL compilado + `dbt parse`)*
+- **REQ-11:** WHEN `mart_climate__daily_facts` rodar em modo backfill (`backfill_start`/`backfill_end`), IF a janela móvel de 30 dias tiver menos de 30 dias disponíveis na camada bruta para uma data, THE system SHALL gravar `NULL` em `temp_anomaly_c`, `temp_avg_30d_c`, `precip_anomaly_mm` e `precip_avg_30d_mm`. *(Teste: inspeção do SQL compilado + `dbt parse`)*
+- **REQ-12:** WHEN `uv_index_max` for `NULL`, THE system SHALL classificar `uv_risk_level` como `NULL` (em vez de `'extreme'`). *(Teste: `dbt parse` + revisão do SQL compilado)*
+
+## Design
+
+### Decisões de arquitetura
+| Decisão | Alternativa considerada | Motivo |
+|---|---|---|
+| Inserir apenas ausentes via `NOT EXISTS` no backfill do dbt | `MERGE` sobrescrevendo linhas existentes | Garante que nenhum dado já consolidado seja alterado |
+| `-skip-existing` no `ingest/` usando tabela temporária + `MERGE WHEN NOT MATCHED` no BigQuery | `DELETE` parcial ou `INSERT` duplicado | Permite carregar os 29 dias de aquecimento sem tocar em linhas já gravadas na camada bruta |
+| Suporte transparente a `/forecast` e `/archive` via `OPEN_METEO_API_BASE` | Cliente separado só para Archive | Permite usar Historical Forecast (2022–2026) e Archive ERA5 (2021 se necessário) com o mesmo binário |
+| Não recalcular dias pós-lacuna nesta entrega | Reprocessar 29 dias após cada lacuna | Evita sobrescrever dias consolidados sem aprovação explícita; quantidade de linhas afetadas é medida no roteiro e registrada como decisão pendente |
+
+### Comparação de SQL compilado (sem vs. com `backfill_*`)
+> Será preenchida e validada na Fase 2 com a saída de `dbt compile` (sem ID de projeto).
+
+## Critérios de aceite
+- [ ] `go test -v -race ./...` em `ingest/` passa com testes de REQ-1 a REQ-8
+- [ ] `dbt parse` passa sem erros
+- [ ] Comparação de SQL compilado (sem vs. com `backfill_*`) anexada sem ID de projeto
+- [ ] Roteiro operacional (`docs/runbooks/recarga-historico-2021-2026.md`) com backup, piloto, estimativa de bytes (< 10 GiB/passo), conferência antes/depois e rollback
+
+## Decisões e pendências
+- **PENDENTE (decisão pós-medição):** dias imediatamente após cada lacuna (até 29 dias depois) têm média móvel de 30 dias calculada com menos de 30 observações. O roteiro inclui consulta de leitura para quantificar essas linhas; o recálculo (que exigiria atualizar linhas já consolidadas) fica como decisão futura do dono.
+- **PENDENTE (execução pelo dono):** executar consultas de diagnóstico, simulação `-dry-run` e recarga em blocos no BigQuery seguindo `docs/runbooks/recarga-historico-2021-2026.md`.

@@ -4,13 +4,14 @@
 [ ] Nova feature  [x] Melhoria  [ ] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[x] draft  [ ] em implementação  [ ] implementado  [ ] arquivado  [x] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [x] com pendências
 
-Rascunho de 2026-12-12 (stack Go 1.26), aguardando revisão humana. Nada implementado.
+Decisão implementada em 2026-12-27 (**Opção B**: `dim_datas` a partir de `2021-01-01`, limite mínimo de 30 dias distintos por estação em `mart_climate__seasonal`, e período dinâmico já exibido em `/metodologia` pela API). Pendente apenas execução da consulta comparativa e do `dbt build` pelo dono no BigQuery.
 
 ## Pendências
-- [ ] **PENDENTE:** Executar a avaliação e escolher entre as opções A, B e C.
-- [ ] **PENDENTE:** Responder D1, D2, D3, V2 e V3 e concluir V1 (dias por ano) (ver a seção "Decisões e pendências").
+- [x] Escolher entre as opções A, B e C (**Opção B** aprovada em 2026-12-27).
+- [x] Confirmar que `/metodologia` exibe o período real retornado pela API (`web/src/pages/metodologia.ts` lê `first_date`, `last_date` e `days_count`, sem texto fixo).
+- [ ] **PENDENTE (dono / BigQuery):** Executar a consulta comparativa (com vs. sem 2021–2023) antes do `dbt build` e registrar a tabela resultante abaixo.
 
 ## Resumo
 Decidir se as médias por estação da home devem incluir os dados de 2021 a 2023, hoje ignorados, e
@@ -38,7 +39,11 @@ Marcação: **[V]** verificado em arquivo; **[E]** estimativa; **A VERIFICAR** n
 - REQ-2: The system SHALL comparar as cinco médias de cada estação com e sem 2021 a 2023.
 - REQ-3: WHEN a comparação terminar, the system SHALL registrar nesta spec a opção escolhida.
 - REQ-4: IF o período mudar, the system SHALL atualizar a documentação e informar o período na
-  home na mesma entrega.
+  interface na mesma entrega (confirmado: `/metodologia` já consome `first_date`, `last_date` e
+  `days_count` de `/api/v1/temperatura/sazonal`).
+- REQ-6: WHEN `mart_climate__seasonal` agregar cada estação, THE system SHALL incluir apenas estações
+  com pelo menos **30 dias distintos** (`HAVING COUNT(DISTINCT f.date) >= 30`), evitando que estações
+  com amostra mínima distorçam as médias históricas.
 
 ### Não-funcionais
 - REQ-5: The system SHALL não alterar tabelas de produção durante a avaliação.
@@ -51,8 +56,67 @@ Marcação: **[V]** verificado em arquivo; **[E]** estimativa; **A VERIFICAR** n
 | B. `dim_datas` começar em 2021 e mostrar o período | Média com mais anos | Muda os números da home |
 | C. Não mudar nada | Sem trabalho | "Históricas" continua sem dizer de quando |
 
-**Recomendação do rascunho:** B, se V1 confirmar anos completos desde 2021; caso contrário, A. Mostrar
-o período nos dois casos.
+**Decisão registrada (2026-12-27):** **Opção B** — estender `dim_datas` para iniciar em `2021-01-01`
+(`var('start_date', '2021-01-01')`), exigir `HAVING COUNT(DISTINCT f.date) >= 30` em
+`mart_climate__seasonal` e manter a exibição dinâmica do período em `/metodologia` (já implementada
+sem texto fixo em `web/src/pages/metodologia.ts`).
+
+### Consulta de leitura para comparação (com vs. sem 2021–2023)
+Execute no BigQuery antes do `dbt build` (estimativa: ~40 MiB):
+```sql
+WITH base AS (
+  SELECT
+    f.date,
+    CASE
+      WHEN (EXTRACT(MONTH FROM f.date) = 12 AND EXTRACT(DAY FROM f.date) >= 21)
+        OR EXTRACT(MONTH FROM f.date) IN (1, 2)
+        OR (EXTRACT(MONTH FROM f.date) = 3 AND EXTRACT(DAY FROM f.date) <= 20) THEN 'Verão'
+      WHEN (EXTRACT(MONTH FROM f.date) = 3 AND EXTRACT(DAY FROM f.date) >= 21)
+        OR EXTRACT(MONTH FROM f.date) IN (4, 5)
+        OR (EXTRACT(MONTH FROM f.date) = 6 AND EXTRACT(DAY FROM f.date) <= 20) THEN 'Outono'
+      WHEN (EXTRACT(MONTH FROM f.date) = 6 AND EXTRACT(DAY FROM f.date) >= 21)
+        OR EXTRACT(MONTH FROM f.date) IN (7, 8)
+        OR (EXTRACT(MONTH FROM f.date) = 9 AND EXTRACT(DAY FROM f.date) <= 22) THEN 'Inverno'
+      ELSE 'Primavera'
+    END AS estacao,
+    f.temp_max_c,
+    f.temp_avg_c,
+    f.temp_min_c,
+    f.temp_amplitude_c,
+    f.precipitation_mm
+  FROM `<PROJETO>.marts.mart_climate__daily_facts` f
+  WHERE f.date >= DATE('2021-01-01')
+)
+SELECT
+  '2021+' AS recorte,
+  estacao,
+  ROUND(AVG(temp_max_c), 1)       AS temp_max_media,
+  ROUND(AVG(temp_avg_c), 1)       AS temp_media,
+  ROUND(AVG(temp_min_c), 1)       AS temp_min_media,
+  ROUND(AVG(temp_amplitude_c), 1) AS amplitude_media,
+  ROUND(AVG(precipitation_mm), 2) AS precip_media_dia,
+  MIN(date) AS first_date,
+  MAX(date) AS last_date,
+  COUNT(DISTINCT date) AS days_count
+FROM base
+GROUP BY estacao
+UNION ALL
+SELECT
+  '2024+' AS recorte,
+  estacao,
+  ROUND(AVG(temp_max_c), 1),
+  ROUND(AVG(temp_avg_c), 1),
+  ROUND(AVG(temp_min_c), 1),
+  ROUND(AVG(temp_amplitude_c), 1),
+  ROUND(AVG(precipitation_mm), 2),
+  MIN(date),
+  MAX(date),
+  COUNT(DISTINCT date)
+FROM base
+WHERE date >= DATE('2024-01-01')
+GROUP BY estacao
+ORDER BY estacao, recorte;
+```
 
 ### Componentes afetados
 - A e B: `api/internal/web/templates/home.html` e a forma de obter o período (API ou texto).
