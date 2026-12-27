@@ -355,6 +355,7 @@ export function initComparativo(): void {
   };
 
   void (async () => {
+    renderSkeleton(document.getElementById("cmp-cidades-state"), 2, false);
     const [metaRes, cidadesRes, mesosRes] = await Promise.all([
       fetch("/api/v1/ref/daily-meta"),
       fetch("/api/v1/ref/cidades"),

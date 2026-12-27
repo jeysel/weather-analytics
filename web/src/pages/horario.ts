@@ -263,6 +263,7 @@ export function initHorario(): void {
     }
   };
 
+  renderSkeleton(stateEl, 2, false);
   void fetch("/api/v1/horario/cidades")
     .then((r) => (r.ok ? r.json() : []))
     .then((cidades: string[]) => {

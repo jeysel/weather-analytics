@@ -1232,7 +1232,7 @@ h3 {
 }
 
 .coverage-warn {
-  color: var(--alert-medium);
+  color: var(--sev-medium);
   font-weight: 700;
 }
 
