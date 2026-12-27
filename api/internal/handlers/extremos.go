@@ -133,54 +133,54 @@ func (s *Service) registerExtremos(api huma.API) {
 			return nil, err
 		}
 		cacheKey := fmt.Sprintf("%d|%s", in.Days, in.Meso)
-		if cached, ok := s.extremosMunCache.Get(*anchorStr, cacheKey); ok {
-			return &struct{ Body ExtremosMunicipiosResponse }{Body: cached}, nil
-		}
+		resp, err := s.extremosMunCache.Do(ctx, *anchorStr, cacheKey, func() (ExtremosMunicipiosResponse, error) {
+			tbl, err := s.bq.Tbl(tableDaily, false)
+			if err != nil {
+				return ExtremosMunicipiosResponse{}, huma.Error500InternalServerError("erro montando tabela", err)
+			}
 
-		tbl, err := s.bq.Tbl(tableDaily, false)
+			// Desempate pela data mais recente (ORDER BY valor DESC/ASC, date DESC); valores nulos ignorados.
+			var rows []extremoMunBQRow
+			if err := s.bq.QueryInto(bq.WithQueryOp(ctx, "extremos_municipios"), fmt.Sprintf(`
+				SELECT
+				  city_name,
+				  ANY_VALUE(mesoregion) AS mesoregion,
+				  ROUND(ARRAY_AGG(temp_max_c IGNORE NULLS ORDER BY temp_max_c DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1)       AS temp_max,
+				  ARRAY_AGG(IF(temp_max_c IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY temp_max_c DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)] AS temp_max_data,
+				  ROUND(ARRAY_AGG(temp_min_c IGNORE NULLS ORDER BY temp_min_c ASC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1)        AS temp_min,
+				  ARRAY_AGG(IF(temp_min_c IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY temp_min_c ASC, date DESC LIMIT 1)[SAFE_OFFSET(0)]  AS temp_min_data,
+				  ROUND(ARRAY_AGG(precipitation_mm IGNORE NULLS ORDER BY precipitation_mm DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1) AS precip_max_dia,
+				  ARRAY_AGG(IF(precipitation_mm IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY precipitation_mm DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)] AS precip_max_dia_data
+				FROM %s
+				WHERE %s
+				  %s
+				GROUP BY city_name
+				ORDER BY city_name
+			`, tbl, dateWindowClause("date", "days"), clause),
+				mergeParams(map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, mesoParams), &rows); err != nil {
+				return ExtremosMunicipiosResponse{}, huma.Error500InternalServerError("erro consultando extremos por município", err)
+			}
+
+			out := make([]ExtremoMunicipioRow, 0, len(rows))
+			for _, r := range rows {
+				out = append(out, ExtremoMunicipioRow{
+					CityName:         r.CityName,
+					Slug:             slug.FromName(r.CityName),
+					Mesoregion:       bq.NullStrPtr(r.Mesoregion),
+					TempMax:          bq.NullFloatPtr(r.TempMax),
+					TempMaxData:      bq.NullDatePtr(r.TempMaxData),
+					TempMin:          bq.NullFloatPtr(r.TempMin),
+					TempMinData:      bq.NullDatePtr(r.TempMinData),
+					PrecipMaxDia:     bq.NullFloatPtr(r.PrecipMaxDia),
+					PrecipMaxDiaData: bq.NullDatePtr(r.PrecipMaxDiaData),
+				})
+			}
+
+			return ExtremosMunicipiosResponse{DataFechada: anchorStr, Dias: in.Days, Rows: out}, nil
+		})
 		if err != nil {
-			return nil, huma.Error500InternalServerError("erro montando tabela", err)
+			return nil, err
 		}
-
-		// Desempate pela data mais recente (ORDER BY valor DESC/ASC, date DESC); valores nulos ignorados.
-		var rows []extremoMunBQRow
-		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
-			SELECT
-			  city_name,
-			  ANY_VALUE(mesoregion) AS mesoregion,
-			  ROUND(ARRAY_AGG(temp_max_c IGNORE NULLS ORDER BY temp_max_c DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1)       AS temp_max,
-			  ARRAY_AGG(IF(temp_max_c IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY temp_max_c DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)] AS temp_max_data,
-			  ROUND(ARRAY_AGG(temp_min_c IGNORE NULLS ORDER BY temp_min_c ASC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1)        AS temp_min,
-			  ARRAY_AGG(IF(temp_min_c IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY temp_min_c ASC, date DESC LIMIT 1)[SAFE_OFFSET(0)]  AS temp_min_data,
-			  ROUND(ARRAY_AGG(precipitation_mm IGNORE NULLS ORDER BY precipitation_mm DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)], 1) AS precip_max_dia,
-			  ARRAY_AGG(IF(precipitation_mm IS NOT NULL, date, NULL) IGNORE NULLS ORDER BY precipitation_mm DESC, date DESC LIMIT 1)[SAFE_OFFSET(0)] AS precip_max_dia_data
-			FROM %s
-			WHERE %s
-			  %s
-			GROUP BY city_name
-			ORDER BY city_name
-		`, tbl, dateWindowClause("date", "days"), clause),
-			mergeParams(map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, mesoParams), &rows); err != nil {
-			return nil, huma.Error500InternalServerError("erro consultando extremos por município", err)
-		}
-
-		out := make([]ExtremoMunicipioRow, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, ExtremoMunicipioRow{
-				CityName:         r.CityName,
-				Slug:             slug.FromName(r.CityName),
-				Mesoregion:       bq.NullStrPtr(r.Mesoregion),
-				TempMax:          bq.NullFloatPtr(r.TempMax),
-				TempMaxData:      bq.NullDatePtr(r.TempMaxData),
-				TempMin:          bq.NullFloatPtr(r.TempMin),
-				TempMinData:      bq.NullDatePtr(r.TempMinData),
-				PrecipMaxDia:     bq.NullFloatPtr(r.PrecipMaxDia),
-				PrecipMaxDiaData: bq.NullDatePtr(r.PrecipMaxDiaData),
-			})
-		}
-
-		resp := ExtremosMunicipiosResponse{DataFechada: anchorStr, Dias: in.Days, Rows: out}
-		s.extremosMunCache.Set(*anchorStr, cacheKey, resp)
 		return &struct{ Body ExtremosMunicipiosResponse }{Body: resp}, nil
 	})
 
@@ -208,26 +208,26 @@ func (s *Service) registerExtremos(api huma.API) {
 		if in.City != "" {
 			cacheKey = "city:" + in.City
 		}
-		if cached, ok := s.extremosRecCache.Get(*anchorStr, cacheKey); ok {
-			return &struct{ Body ExtremosRecordesResponse }{Body: cached}, nil
-		}
+		resp, err := s.extremosRecCache.Do(ctx, *anchorStr, cacheKey, func() (ExtremosRecordesResponse, error) {
+			tbl, err := s.bq.Tbl(tableDaily, false)
+			if err != nil {
+				return ExtremosRecordesResponse{}, huma.Error500InternalServerError("erro montando tabela", err)
+			}
 
-		tbl, err := s.bq.Tbl(tableDaily, false)
+			var r ExtremosRecordesResponse
+			if in.City == "" {
+				r, err = s.queryStateRecordes(bq.WithQueryOp(ctx, "extremos_recordes_state"), tbl, anchorDate)
+			} else {
+				r, err = s.queryCityRecordes(bq.WithQueryOp(ctx, "extremos_recordes_city"), tbl, in.City, anchorDate)
+			}
+			if err != nil {
+				return ExtremosRecordesResponse{}, huma.Error500InternalServerError("erro consultando recordes", err)
+			}
+			return r, nil
+		})
 		if err != nil {
-			return nil, huma.Error500InternalServerError("erro montando tabela", err)
+			return nil, err
 		}
-
-		var resp ExtremosRecordesResponse
-		if in.City == "" {
-			resp, err = s.queryStateRecordes(ctx, tbl, anchorDate)
-		} else {
-			resp, err = s.queryCityRecordes(ctx, tbl, in.City, anchorDate)
-		}
-		if err != nil {
-			return nil, huma.Error500InternalServerError("erro consultando recordes", err)
-		}
-
-		s.extremosRecCache.Set(*anchorStr, cacheKey, resp)
 		return &struct{ Body ExtremosRecordesResponse }{Body: resp}, nil
 	})
 }

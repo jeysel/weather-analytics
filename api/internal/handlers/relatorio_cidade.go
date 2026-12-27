@@ -123,6 +123,15 @@ func (s *Service) registerRelatorioCidade(api huma.API) {
 			}, nil
 		}
 
+		// Garante teto de 10.000 linhas retornadas pelo BigQuery (spec 044, REQ-15).
+		totalDays := int(effectiveFim.DaysSince(inicioDate)) + 1
+		if len(in.Cidades)*(totalDays+1)+1 > maxServingQueryRows {
+			return nil, huma.Error422UnprocessableEntity(
+				fmt.Sprintf("Consulta excede o limite de %d linhas (%d cidades × %d dias). Reduza o período ou o número de municípios.",
+					maxServingQueryRows, len(in.Cidades), totalDays),
+			)
+		}
+
 		placeholders := make([]string, len(in.Cidades))
 		params := map[string]any{"inicio": inicioDate, "fim": effectiveFim}
 		for i, c := range in.Cidades {

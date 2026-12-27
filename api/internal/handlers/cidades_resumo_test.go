@@ -1,6 +1,10 @@
 package handlers
 
 import (
+	"context"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,40 +52,187 @@ func TestDiasSemChuvaParityAndEdgeCases(t *testing.T) {
 		}
 	})
 
-	t.Run("paridade exata entre cidades/resumo e precipitacao/dias-sem-chuva", func(t *testing.T) {
-		dailyRows := []cidadeDailyBQRow{
-			{Date: bigquery.NullDate{Date: anchor.AddDays(-5), Valid: true}, PrecipitationMM: bigquery.NullFloat64{Float64: 12.5, Valid: true}},
-			{Date: bigquery.NullDate{Date: anchor.AddDays(-4), Valid: true}, PrecipitationMM: bigquery.NullFloat64{Float64: 0.0, Valid: true}},
-			{Date: bigquery.NullDate{Date: anchor.AddDays(-3), Valid: true}, PrecipitationMM: bigquery.NullFloat64{Float64: 0.5, Valid: true}},
-			{Date: bigquery.NullDate{Date: anchor.AddDays(-2), Valid: true}, PrecipitationMM: bigquery.NullFloat64{Float64: 0.0, Valid: true}},
-			{Date: bigquery.NullDate{Date: anchor.AddDays(-1), Valid: true}, PrecipitationMM: bigquery.NullFloat64{Float64: 0.8, Valid: true}},
-			{Date: bigquery.NullDate{Date: anchor, Valid: true}, PrecipitationMM: bigquery.NullFloat64{Float64: 0.0, Valid: true}},
+	t.Run("paridade exata entre ComputeDrySpell e BuildDrySpellFromSummary nos 5 cenarios", func(t *testing.T) {
+		// Helper que deriva o resumo SQL equivalente a partir do mapa de precipitações da janela [earliest, anchor].
+		summarize := func(anc, first civil.Date, m map[civil.Date]*float64) DrySpellSummary {
+			var s DrySpellSummary
+			fCopy := first
+			s.FirstDate = &fCopy
+			for d := first; !d.After(anc); d = d.AddDays(1) {
+				v, ok := m[d]
+				if !ok || v == nil {
+					dc := d
+					s.UltimaFaltaData = &dc
+					continue
+				}
+				if *v >= rainDayThresholdMM {
+					dc := d
+					vc := *v
+					s.UltimaChuvaData = &dc
+					s.UltimaChuvaMM = &vc
+				}
+			}
+			return s
 		}
-		allRows := make([]allCitiesPrecipBQRow, 0, len(dailyRows))
-		for _, r := range dailyRows {
-			allRows = append(allRows, allCitiesPrecipBQRow{
-				CityName:        "Florianópolis",
-				Mesoregion:      bigquery.NullString{StringVal: "Grande Florianópolis", Valid: true},
-				Date:            r.Date,
-				PrecipitationMM: r.PrecipitationMM,
+
+		cases := []struct {
+			name    string
+			earliest civil.Date
+			precip  map[civil.Date]*float64
+			wantD   int
+			wantMin bool
+		}{
+			{
+				name:     "chuva ontem",
+				earliest: anchor.AddDays(-10),
+				precip: map[civil.Date]*float64{
+					anchor.AddDays(-10): floatP(0), anchor.AddDays(-9): floatP(0), anchor.AddDays(-8): floatP(0),
+					anchor.AddDays(-7): floatP(0), anchor.AddDays(-6): floatP(0), anchor.AddDays(-5): floatP(0),
+					anchor.AddDays(-4): floatP(0), anchor.AddDays(-3): floatP(0), anchor.AddDays(-2): floatP(0),
+					anchor.AddDays(-1): floatP(14.6), anchor: floatP(0.2),
+				},
+				wantD:   1,
+				wantMin: false,
+			},
+			{
+				name:     "sequencia longa de 24 dias",
+				earliest: anchor.AddDays(-30),
+				precip: func() map[civil.Date]*float64 {
+					m := make(map[civil.Date]*float64)
+					for d := anchor.AddDays(-30); !d.After(anchor); d = d.AddDays(1) {
+						m[d] = floatP(0.0)
+					}
+					m[anchor.AddDays(-24)] = floatP(23.6)
+					return m
+				}(),
+				wantD:   24,
+				wantMin: false,
+			},
+			{
+				name:     "falta de dado antes da ultima chuva nao interrompe contagem",
+				earliest: anchor.AddDays(-10),
+				precip: func() map[civil.Date]*float64 {
+					m := make(map[civil.Date]*float64)
+					for d := anchor.AddDays(-10); !d.After(anchor); d = d.AddDays(1) {
+						m[d] = floatP(0.0)
+					}
+					delete(m, anchor.AddDays(-7)) // falta anterior à chuva de anchor-2
+					m[anchor.AddDays(-2)] = floatP(8.2)
+					return m
+				}(),
+				wantD:   2,
+				wantMin: false,
+			},
+			{
+				name:     "precipitacao nula mais recente que a ultima chuva marca minimo=true",
+				earliest: anchor.AddDays(-10),
+				precip: func() map[civil.Date]*float64 {
+					m := make(map[civil.Date]*float64)
+					for d := anchor.AddDays(-10); !d.After(anchor); d = d.AddDays(1) {
+						m[d] = floatP(0.0)
+					}
+					m[anchor.AddDays(-6)] = floatP(18.0)
+					m[anchor.AddDays(-3)] = nil // precipitação nula mais recente
+					return m
+				}(),
+				wantD:   3,
+				wantMin: true,
+			},
+			{
+				name:     "nenhum dia de chuva na janela sem lacuna",
+				earliest: anchor.AddDays(-15),
+				precip: func() map[civil.Date]*float64 {
+					m := make(map[civil.Date]*float64)
+					for d := anchor.AddDays(-15); !d.After(anchor); d = d.AddDays(1) {
+						m[d] = floatP(0.3)
+					}
+					return m
+				}(),
+				wantD:   16,
+				wantMin: false,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				gotLegacy := ComputeDrySpell(anchor, &tc.earliest, tc.precip)
+				gotSQL := BuildDrySpellFromSummary(anchor, summarize(anchor, tc.earliest, tc.precip))
+				if gotLegacy.Dias != gotSQL.Dias || gotLegacy.Minimo != gotSQL.Minimo ||
+					(gotLegacy.UltimaChuvaData == nil) != (gotSQL.UltimaChuvaData == nil) ||
+					(gotLegacy.UltimaChuvaData != nil && *gotLegacy.UltimaChuvaData != *gotSQL.UltimaChuvaData) ||
+					(gotLegacy.UltimaChuvaMM == nil) != (gotSQL.UltimaChuvaMM == nil) ||
+					(gotLegacy.UltimaChuvaMM != nil && *gotLegacy.UltimaChuvaMM != *gotSQL.UltimaChuvaMM) {
+					t.Fatalf("divergência ComputeDrySpell=%+v vs BuildDrySpellFromSummary=%+v", gotLegacy, gotSQL)
+				}
+				if gotSQL.Dias != tc.wantD || gotSQL.Minimo != tc.wantMin {
+					t.Fatalf("esperado dias=%d minimo=%v, obtido %+v", tc.wantD, tc.wantMin, gotSQL)
+				}
 			})
 		}
 
-		resCidade := buildCidadeResumoFromRows("Florianópolis", anchor, dailyRows).DiasSemChuva
-		resEstado := buildDiasSemChuvaFromRows(anchor, allRows)
-		if len(resEstado.Rows) != 1 {
-			t.Fatalf("esperado 1 município, obtido %d", len(resEstado.Rows))
+		// Valida também buildDiasSemChuvaFromSummaryRows com struct BQ
+		sumRows := []drySpellSummaryBQRow{
+			{
+				CityName:        "Florianópolis",
+				Mesoregion:      bigquery.NullString{StringVal: "Grande Florianópolis", Valid: true},
+				FirstDate:       bigquery.NullDate{Date: anchor.AddDays(-10), Valid: true},
+				UltimaChuvaData: bigquery.NullDate{Date: anchor.AddDays(-5), Valid: true},
+				UltimaChuvaMM:   bigquery.NullFloat64{Float64: 12.5, Valid: true},
+			},
 		}
-		r := resEstado.Rows[0]
-		if resCidade.Dias != r.Dias || resCidade.Minimo != r.Minimo ||
-			(resCidade.UltimaChuvaData == nil) != (r.UltimaChuvaData == nil) ||
-			(resCidade.UltimaChuvaData != nil && *resCidade.UltimaChuvaData != *r.UltimaChuvaData) {
-			t.Fatalf("divergência entre endpoints: cidade=%+v vs estado=%+v", resCidade, r)
-		}
-		if resCidade.Dias != 5 || resCidade.Minimo {
-			t.Fatalf("esperado 5 dias exatos sem chuva, obtido %+v", resCidade)
+		resEstado := buildDiasSemChuvaFromSummaryRows(anchor, sumRows)
+		if len(resEstado.Rows) != 1 || resEstado.Rows[0].Dias != 5 || resEstado.Rows[0].Minimo {
+			t.Fatalf("buildDiasSemChuvaFromSummaryRows inesperado: %+v", resEstado.Rows)
 		}
 	})
+}
+
+func TestAnchorCacheSingleflightCoalescesConcurrentCalls(t *testing.T) {
+	var cache anchorCache[int]
+	var calls atomic.Int32
+	var wg sync.WaitGroup
+
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v, err := cache.Do(context.Background(), "2026-12-26", "all", func() (int, error) {
+				calls.Add(1)
+				time.Sleep(25 * time.Millisecond)
+				return 295, nil
+			})
+			if err != nil || v != 295 {
+				t.Errorf("resultado inesperado: v=%d err=%v", v, err)
+			}
+		}()
+	}
+	wg.Wait()
+	if calls.Load() != 1 {
+		t.Fatalf("esperada 1 execução coalesced para 20 chamadas simultâneas, obtidas %d", calls.Load())
+	}
+}
+
+func BenchmarkDiasSemChuvaMontagem295Municipios(b *testing.B) {
+	anchor := civil.Date{Year: 2026, Month: time.December, Day: 26}
+	first := anchor.AddDays(-364)
+	rows := make([]drySpellSummaryBQRow, 295)
+	for i := 0; i < 295; i++ {
+		rows[i] = drySpellSummaryBQRow{
+			CityName:        fmt.Sprintf("Municipio %03d", i+1),
+			Mesoregion:      bigquery.NullString{StringVal: "Grande Florianópolis", Valid: true},
+			FirstDate:       bigquery.NullDate{Date: first, Valid: true},
+			UltimaChuvaData: bigquery.NullDate{Date: anchor.AddDays(-(i % 25)), Valid: true},
+			UltimaChuvaMM:   bigquery.NullFloat64{Float64: 14.2, Valid: true},
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		res := buildDiasSemChuvaFromSummaryRows(anchor, rows)
+		if len(res.Rows) != 295 {
+			b.Fatalf("esperado 295 linhas, obtido %d", len(res.Rows))
+		}
+	}
 }
 
 func TestMesAteAgoraDayOneLeapYearAndIncompleteMonth(t *testing.T) {

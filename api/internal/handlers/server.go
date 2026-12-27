@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	APIVersion         = "1.2.0"
-	rainDayThresholdMM = 1.0
+	APIVersion          = "1.2.0"
+	rainDayThresholdMM  = 1.0
+	maxServingQueryRows = 10_000
 
 	tableDaily     = "mart_climate__daily_facts"
 	tableMesoDaily = "mart_climate__mesoregion_daily"

@@ -22,6 +22,7 @@ type Config struct {
 	BQDataset       string
 	BQSeedsDataset  string
 	BQLocation      string
+	BQEndpoint      string
 	CredentialsPath string
 	MetaTTL         time.Duration
 	MaxBytesBilled  int64
@@ -49,6 +50,7 @@ func FromEnv() Config {
 		BQDataset:       dataset,
 		BQSeedsDataset:  seedsDataset,
 		BQLocation:      os.Getenv("BIGQUERY_LOCATION"),
+		BQEndpoint:      os.Getenv("BIGQUERY_API_ENDPOINT"),
 		CredentialsPath: os.Getenv("GOOGLE_APPLICATION_CREDENTIALS_API"),
 		MetaTTL:         time.Duration(ttlSecs) * time.Second,
 		MaxBytesBilled:  maxBytes,
