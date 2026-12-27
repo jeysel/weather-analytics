@@ -1,79 +1,95 @@
-{{ define "title" }}Temperatura — Weather Analytics{{ end }}
 {{ define "content" }}
-<nav class="breadcrumb" aria-label="Trilha de navegação">
-  <a href="/">Início</a> <span aria-hidden="true">/</span> Temperatura
-</nav>
+<div class="page-main">
+  <section class="page-header">
+    <p class="meta-line" id="temp-caption">Carregando data do dia fechado…</p>
+    <h1>Temperatura</h1>
+    <p class="lead">Onde fez mais calor e mais frio em Santa Catarina, como cada macrorregião evoluiu e quanto a altitude explica as diferenças.</p>
+  </section>
 
-<h1 class="heading-icon">{{ icon "thermometer" 26 }}<span>Temperatura</span></h1>
-<p id="temp-caption" class="page-caption" hidden></p>
-
-<form class="filter-bar" id="temperatura-filtros" autocomplete="off">
-  <div class="filter-field">
-    <label for="filtro-mesorregiao">Macrorregião</label>
-    <select id="filtro-mesorregiao" name="mesorregiao">
-      <option value="Todas">Todas</option>
-    </select>
-  </div>
-  <div class="filter-field">
-    <label for="filtro-dias">Período (dias)</label>
-    <input type="number" id="filtro-dias" name="dias" min="7" max="90" step="7" value="7" />
-  </div>
-</form>
-
-<p id="temp-erro" class="page-subtitle" hidden></p>
-
-<section class="panel">
-  <h2 class="heading-icon">{{ icon "map" 20 }}<span id="mapa-titulo">Mapa climático de Santa Catarina — últimos 7 dias</span></h2>
-  <div class="filter-bar" style="margin-bottom: 0.75rem">
+  <div class="filter-bar">
     <div class="filter-field">
-      <label for="filtro-metrica-mapa">Indicador no mapa</label>
-      <select id="filtro-metrica-mapa" name="metrica_mapa">
-        <option value="temp_avg">Temperatura média (°C)</option>
-        <option value="temp_max">Temperatura máxima média (°C)</option>
-        <option value="temp_min">Temperatura mínima média (°C)</option>
-        <option value="precip_total">Chuva acumulada (mm)</option>
+      <label>Período</label>
+      <div id="temp-periodo"></div>
+    </div>
+    <div class="filter-field">
+      <label for="temp-meso">Macrorregião em destaque</label>
+      <select id="temp-meso" class="select">
+        <option value="Todas">Todas (estado)</option>
       </select>
     </div>
   </div>
-  <p id="msg-mapa-vazio" hidden>Sem dados municipais disponíveis para o mapa.</p>
-  <div id="chart-mapa-sc" class="chart" style="width: 100%; height: 460px"></div>
-</section>
 
-<div class="ranking-grid">
-  <section class="panel">
-    <h2 class="heading-icon">{{ icon "flame" 20 }}<span id="quentes-titulo">Municípios mais quentes — últimos 7 dias</span></h2>
-    <p id="msg-quentes-vazio" hidden>Sem dados para esta macrorregião no período.</p>
-    <div id="chart-quentes" class="chart" style="width: 100%; height: 340px"></div>
+  <div id="temp-state" class="section" hidden></div>
+
+  <section class="section">
+    <div class="section__head">
+      <div>
+        <h2>Recordes térmicos nos últimos 30 dias</h2>
+        <p class="caption">Extremos observados em dias fechados no estado (ou na macrorregião selecionada).</p>
+      </div>
+    </div>
+    <div id="temp-recordes" class="kpi-strip" style="margin-top: 0"></div>
   </section>
-  <section class="panel">
-    <h2 class="heading-icon">{{ icon "snowflake" 20 }}<span id="frios-titulo">Municípios mais frios — últimos 7 dias</span></h2>
-    <p id="msg-frios-vazio" hidden>Sem dados para esta macrorregião no período.</p>
-    <div id="chart-frios" class="chart" style="width: 100%; height: 340px"></div>
+
+  <section class="section section--divided">
+    <div class="section__head">
+      <div>
+        <h2>Mapa de temperaturas por município</h2>
+        <p class="caption">Clique em um município para abrir o perfil completo.</p>
+      </div>
+      <div class="tabs tabs--compact" role="group" aria-label="Métrica do mapa" id="temp-map-tabs">
+        <button type="button" class="tab-btn" data-metric="temp_max" aria-pressed="true">Máxima média</button>
+        <button type="button" class="tab-btn" data-metric="temp_avg" aria-pressed="false">Média</button>
+        <button type="button" class="tab-btn" data-metric="temp_min" aria-pressed="false">Mínima média</button>
+      </div>
+    </div>
+    <div id="temp-mapa" class="chart-box chart-box--map"></div>
+    <div id="temp-mapa-legenda" class="chart-legend"></div>
+  </section>
+
+  <section class="section section--divided grid-2">
+    <div>
+      <h2>Maiores máximas médias (°C)</h2>
+      <p class="caption" style="margin: 6px 0 14px">Os 10 municípios com maior média das máximas diárias no período.</p>
+      <div id="chart-quentes" class="chart-box"></div>
+      <div id="msg-quentes-vazio" hidden></div>
+    </div>
+    <div>
+      <h2>Menores mínimas médias (°C)</h2>
+      <p class="caption" style="margin: 6px 0 14px">Os 10 municípios com menor média das mínimas diárias no período.</p>
+      <div id="chart-frios" class="chart-box"></div>
+      <div id="msg-frios-vazio" hidden></div>
+    </div>
+  </section>
+
+  <section class="section section--divided">
+    <div class="section__head">
+      <div>
+        <h2>Tendência diária por macrorregião</h2>
+        <p class="caption" id="temp-tendencia-sub">A macrorregião escolhida fica em destaque; as demais aparecem em cinza para referência.</p>
+      </div>
+    </div>
+    <div id="chart-tendencia" class="chart-box"></div>
+  </section>
+
+  <section class="section section--divided">
+    <div class="section__head">
+      <div>
+        <h2>Desvio da média móvel de 30 dias</h2>
+        <p class="caption" id="temp-desvio-sub">Diferença em °C da temperatura média diária frente à média dos 30 dias anteriores. Azul = abaixo; vermelho = acima.</p>
+      </div>
+    </div>
+    <div id="chart-desvio" class="chart-box"></div>
+  </section>
+
+  <section class="section section--divided">
+    <div class="section__head">
+      <div>
+        <h2>Altitude × temperatura média</h2>
+        <p class="lead" id="temp-altitude-leitura" style="font-size: 16px">Municípios mais altos tendem a registrar temperaturas menores.</p>
+      </div>
+    </div>
+    <div id="chart-altitude" class="chart-box"></div>
   </section>
 </div>
-
-<section class="panel">
-  <h2 id="tendencia-titulo">Temperatura média por macrorregião</h2>
-  <p id="msg-tendencia-vazio" hidden>Sem dados para esta macrorregião no período.</p>
-  <div id="chart-tendencia" class="chart" style="width: 100%; height: 360px"></div>
-</section>
-
-<section class="panel">
-  <h2 id="anomalia-titulo">Anomalia térmica por macrorregião</h2>
-  <p id="msg-anomalia-vazio" hidden>Sem dados de anomalia no período.</p>
-  <div id="chart-anomalia" class="chart chart--heavy" style="width: 100%; height: 300px"></div>
-  <p class="chart-mobile-note">Este gráfico tem melhor visualização em uma tela maior. Acesse por um computador para ver o mapa de calor completo.</p>
-  <p class="page-caption">
-    Positivo (vermelho) = mais quente que a média 30d · Negativo (azul) = mais frio
-  </p>
-</section>
-
-<section class="panel">
-  <h2 class="heading-icon">{{ icon "bar-chart" 20 }}<span id="altitude-titulo">Correlação Altitude × Temperatura média</span></h2>
-  <p id="msg-altitude-vazio" hidden>Sem dados de altitude disponíveis para dispersão.</p>
-  <div id="chart-altitude" class="chart" style="width: 100%; height: 360px"></div>
-  <p class="page-caption">
-    Cada ponto representa um município de Santa Catarina (altitude em metros × temperatura média no período).
-  </p>
-</section>
 {{ end }}

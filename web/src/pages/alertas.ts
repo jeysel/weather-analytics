@@ -1,18 +1,14 @@
-// Página Alertas (spec 009) — migração de streamlit/pages/3_Alertas.py.
-//
-// 4 blocos, mesmo WHERE (dias 7–60 / macrorregião / severidade):
-//   - 5 KPIs (tiles HTML)                       -> /api/v1/alertas/resumo
-//   - Por tipo de alerta (bar horizontal stack) -> /api/v1/alertas/por-tipo
-//   - Municípios mais afetados (bar horizontal) -> /api/v1/alertas/municipios
-//   - Alertas recentes (tabela HTML, ≤200; 5 linhas + "Exibir mais") -> /api/v1/alertas/recentes
-//
-// Tradução de alert_type/severity vem PRONTA do backend (spec 009/014);
-// cor/ícone por severidade vêm de web/src/labels.ts.
+// Página Alertas — municípios afetados, eventos extremos separados de desvios e paginação real (spec 043).
 
-import { fmtN, formatarDataISO } from "../format";
-import { sevColor } from "../labels";
-import { renderTable } from "../table";
-import { byId, chartFor, setText, toggle } from "../ui";
+import { attachChartA11y, clearChart, setChartOption } from "../charts";
+import { renderMetricStrip } from "../components/metric-comparison";
+import { setPageMetaDate } from "../components/page-header";
+import { mountPeriodControl } from "../components/period-control";
+import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { renderTable } from "../components/table";
+import { fmt1, fmtInt, fmtSigned, formatarDataISO, slugifyCity } from "../format";
+import { ANOMALY_ALERT_TYPES, EXTREME_ALERT_TYPES, sevColor } from "../labels";
+import { createRequestController, isAbortError, onUrlPop, readUrlParams, syncUrlParams } from "../url-state";
 
 interface Resumo {
   total: number;
@@ -22,6 +18,7 @@ interface Resumo {
   low: number;
 }
 interface PorTipoRow {
+  alert_type: string;
   alert_type_pt: string;
   severity: string;
   severity_pt: string;
@@ -36,6 +33,7 @@ interface RecenteRow {
   date: string;
   city_name: string;
   mesoregion: string | null;
+  alert_type: string;
   alert_type_pt: string;
   severity: string;
   severity_pt: string;
@@ -45,230 +43,246 @@ interface RecenteRow {
   vento_max: number | null;
   uv_index_max: number | null;
 }
+interface RecentesResponse {
+  total: number;
+  rows: RecenteRow[];
+}
 
+const PAGE_SIZE = 20;
 const SEV_ORDER = ["critical", "high", "medium", "low"] as const;
-// 8 cores — uma por macrorregião de SC (ver /api/v1/ref/mesorregioes).
-const MESO_PALETTE = [
-  "#5470c6",
-  "#91cc75",
-  "#fac858",
-  "#ee6666",
-  "#73c0de",
-  "#3ba272",
-  "#fc8452",
-  "#9a60b4",
-];
-
-// Tabela "Alertas recentes" — paginação client-side (mesmo padrão da aba
-// Alertas em /cidades, spec 018): renderiza só as primeiras `recentesMax`
-// linhas; "Exibir mais" revela +5 sem refazer o fetch (lista completa em
-// `ultimoRecentes`). Trocar qualquer filtro volta pra 5.
-const RECENTES_PAGE = 5;
-let recentesMax = RECENTES_PAGE;
-let ultimoRecentes: RecenteRow[] = [];
-
-async function popularMesorregioes(select: HTMLSelectElement): Promise<void> {
-  const resposta = await fetch("/api/v1/ref/mesorregioes");
-  if (!resposta.ok) return;
-  for (const meso of (await resposta.json()) as string[]) {
-    const opt = document.createElement("option");
-    opt.value = meso;
-    opt.textContent = meso;
-    select.appendChild(opt);
-  }
-}
-
-async function carregarCaption(): Promise<void> {
-  const resposta = await fetch("/api/v1/ref/alerts-meta");
-  if (!resposta.ok) return;
-  const meta = (await resposta.json()) as { max_date: string | null };
-  if (meta.max_date !== null) {
-    setText("alertas-caption", `Dados disponíveis até ${formatarDataISO(meta.max_date)}`);
-  }
-}
-
-// ── KPIs ────────────────────────────────────────────────────────────────────
-function renderResumo(r: Resumo): void {
-  setText("kpi-total", String(r.total ?? 0));
-  setText("kpi-critical", String(r.critical ?? 0));
-  setText("kpi-high", String(r.high ?? 0));
-  setText("kpi-medium", String(r.medium ?? 0));
-  setText("kpi-low", String(r.low ?? 0));
-}
-
-// ── Por tipo de alerta ──────────────────────────────────────────────────────
-function renderPorTipo(rows: PorTipoRow[]): void {
-  const chart = chartFor("chart-portipo");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    toggle(byId("msg-portipo-vazio"), true);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-portipo-vazio"), false);
-
-  const tipos = [...new Set(rows.map((r) => r.alert_type_pt))];
-  const sevPresentes = SEV_ORDER.filter((s) => rows.some((r) => r.severity === s));
-  const chave = (tipo: string, sev: string): number =>
-    rows.find((r) => r.alert_type_pt === tipo && r.severity === sev)?.qtd ?? 0;
-  const rotuloSev = (sev: string): string =>
-    rows.find((r) => r.severity === sev)?.severity_pt ?? sev;
-
-  chart.setOption(
-    {
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-      legend: { top: 0 },
-      grid: { left: 8, right: 16, top: 32, bottom: 8, containLabel: true },
-      xAxis: { type: "value", name: "Ocorrências" },
-      yAxis: { type: "category", data: [...tipos].reverse() },
-      series: sevPresentes.map((sev) => ({
-        name: rotuloSev(sev),
-        type: "bar",
-        stack: "sev",
-        itemStyle: { color: sevColor(sev) },
-        data: [...tipos].reverse().map((t) => chave(t, sev)),
-      })),
-    },
-    true,
-  );
-}
-
-// ── Municípios mais afetados ────────────────────────────────────────────────
-function renderMunicipios(rows: MunicipioRow[]): void {
-  const chart = chartFor("chart-municipios");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    toggle(byId("msg-municipios-vazio"), true);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-municipios-vazio"), false);
-
-  const linhas = [...rows].reverse();
-  const mesos = [...new Set(linhas.map((r) => r.mesoregion ?? "—"))];
-  const container = byId<HTMLElement>("chart-municipios");
-  if (container !== null) container.style.height = `${Math.max(320, linhas.length * 22)}px`;
-  chart.resize();
-
-  chart.setOption(
-    {
-      tooltip: { trigger: "item", formatter: "{b} — {a}: {c}" },
-      legend: { top: 0, type: "scroll" },
-      grid: { left: 8, right: 24, top: 32, bottom: 8, containLabel: true },
-      xAxis: { type: "value", name: "Nº de Alertas" },
-      yAxis: { type: "category", data: linhas.map((r) => r.city_name) },
-      series: mesos.map((m, i) => ({
-        name: m,
-        type: "bar",
-        stack: "total",
-        itemStyle: { color: MESO_PALETTE[i % MESO_PALETTE.length] },
-        data: linhas.map((r) => ((r.mesoregion ?? "—") === m ? r.alertas : null)),
-      })),
-    },
-    true,
-  );
-}
-
-// ── Tabela de alertas recentes ─────────────────────────────────────────────
-function renderRecentes(rows: RecenteRow[], maxDisplayed = RECENTES_PAGE): void {
-  const tabela = byId<HTMLTableElement>("tabela-recentes");
-  const btnMais = byId<HTMLButtonElement>("btn-mais-recentes");
-  if (tabela === null) return;
-
-  const ok = renderTable(
-    tabela,
-    rows.map((r) => ({
-      cells: [
-        formatarDataISO(r.date),
-        r.city_name,
-        r.mesoregion ?? "—",
-        r.alert_type_pt,
-        r.severity_pt,
-        fmtN(r.temp_max, 1),
-        fmtN(r.anomalia, 1),
-        fmtN(r.precip, 1),
-        fmtN(r.vento_max, 1),
-        fmtN(r.uv_index_max, 0),
-      ],
-    })),
-    {
-      limit: maxDisplayed,
-      onEmpty: () => {
-        toggle(btnMais, false);
-        toggle(byId("msg-recentes-vazio"), true);
-      },
-    },
-  );
-  if (!ok) return;
-
-  toggle(byId("msg-recentes-vazio"), false);
-  const restantes = Math.max(0, rows.length - maxDisplayed);
-  if (btnMais !== null) {
-    btnMais.hidden = restantes <= 0;
-    btnMais.textContent = `Exibir mais (${restantes} restantes)`;
-  }
-}
-
-// ── Orquestração ────────────────────────────────────────────────────────────
-function clampDias(raw: string): number {
-  const n = Number.parseInt(raw, 10);
-  if (Number.isNaN(n)) return 7;
-  return Math.min(60, Math.max(7, n));
-}
-
-function buildParams(dias: number, meso: string, severidade: string): string {
-  const p = new URLSearchParams({ days: String(dias) });
-  if (meso !== "Todas") p.set("meso", meso);
-  if (severidade !== "Todas") p.set("severity", severidade);
-  return p.toString();
-}
-
-async function carregar(dias: number, meso: string, severidade: string): Promise<void> {
-  setText("portipo-titulo", `Por tipo de alerta — últimos ${dias} dias`);
-  setText("municipios-titulo", `Municípios mais afetados — últimos ${dias} dias`);
-  setText("recentes-titulo", `Alertas recentes — últimos ${dias} dias`);
-  const qs = buildParams(dias, meso, severidade);
-  const [resumo, porTipo, municipios, recentes] = await Promise.all([
-    fetch(`/api/v1/alertas/resumo?${qs}`),
-    fetch(`/api/v1/alertas/por-tipo?${qs}`),
-    fetch(`/api/v1/alertas/municipios?${qs}`),
-    fetch(`/api/v1/alertas/recentes?${qs}`),
-  ]);
-  const respostas = [resumo, porTipo, municipios, recentes];
-  if (respostas.some((r) => !r.ok)) {
-    const status = respostas.find((r) => !r.ok)?.status ?? 0;
-    setText("alertas-erro", `Erro ao carregar dados (HTTP ${status})`);
-    return;
-  }
-  toggle(byId("alertas-erro"), false);
-  renderResumo((await resumo.json()) as Resumo);
-  renderPorTipo(((await porTipo.json()) as { rows: PorTipoRow[] }).rows);
-  renderMunicipios(((await municipios.json()) as { rows: MunicipioRow[] }).rows);
-  ultimoRecentes = ((await recentes.json()) as { rows: RecenteRow[] }).rows;
-  renderRecentes(ultimoRecentes, recentesMax);
-}
 
 export function initAlertas(): void {
-  const dias = byId<HTMLInputElement>("filtro-dias");
-  const meso = byId<HTMLSelectElement>("filtro-mesorregiao");
-  const sev = byId<HTMLSelectElement>("filtro-severidade");
-  if (dias === null || meso === null || sev === null) return;
+  const mesoSelect = document.getElementById("alertas-meso") as HTMLSelectElement | null;
+  const sevSelect = document.getElementById("alertas-sev") as HTMLSelectElement | null;
+  const stateEl = document.getElementById("alertas-state");
+  const prevBtn = document.getElementById("alertas-prev") as HTMLButtonElement | null;
+  const nextBtn = document.getElementById("alertas-next") as HTMLButtonElement | null;
+  const reqCtrl = createRequestController();
 
-  void carregarCaption();
-  void popularMesorregioes(meso).then(() =>
-    carregar(clampDias(dias.value), meso.value, sev.value),
-  );
+  const initialParams = readUrlParams();
+  let days = [7, 30, 60].includes(Number(initialParams.get("days"))) ? Number(initialParams.get("days")) : 7;
+  let meso = initialParams.get("meso") ?? "Todas";
+  let severity = initialParams.get("severity") ?? "";
+  let offset = Math.max(0, Number(initialParams.get("offset")) || 0);
 
-  // Mexer em qualquer filtro é uma lista nova — volta a exibir só 5 linhas.
-  const rerender = (): void => {
-    recentesMax = RECENTES_PAGE;
-    void carregar(clampDias(dias.value), meso.value, sev.value);
+  if (sevSelect !== null) sevSelect.value = severity;
+
+  const syncURL = () => {
+    syncUrlParams(
+      {
+        days: String(days),
+        meso: meso === "Todas" ? "" : meso,
+        severity,
+        offset: offset > 0 ? String(offset) : "",
+      },
+      "push",
+    );
   };
-  for (const el of [dias, meso, sev]) el.addEventListener("change", rerender);
 
-  const btnMais = byId<HTMLButtonElement>("btn-mais-recentes");
-  btnMais?.addEventListener("click", () => {
-    recentesMax += RECENTES_PAGE;
-    renderRecentes(ultimoRecentes, recentesMax);
+  const periodCtrl = mountPeriodControl(document.getElementById("alertas-periodo"), {
+    options: [7, 30, 60],
+    initial: days,
+    onChange: (d) => {
+      days = d;
+      offset = 0;
+      syncURL();
+      void loadAll();
+    },
   });
+
+  const renderCategoryChart = (chartId: string, emptyId: string, rows: PorTipoRow[], emptyMsg: string) => {
+    const emptyEl = document.getElementById(emptyId);
+    if (rows.length === 0) {
+      clearChart(chartId);
+      renderEmptyState(emptyEl, emptyMsg);
+      return;
+    }
+    clearState(emptyEl);
+
+    const isDark = document.documentElement.dataset.theme === "dark";
+    const tipos = [...new Set(rows.map((r) => r.alert_type_pt))];
+    const presentSevs = SEV_ORDER.filter((s) => rows.some((r) => r.severity === s));
+    const countFor = (t: string, s: string) =>
+      rows.find((r) => r.alert_type_pt === t && r.severity === s)?.qtd ?? 0;
+    const sevLabel = (s: string) => rows.find((r) => r.severity === s)?.severity_pt ?? s;
+
+    setChartOption(chartId, {
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+      legend: { top: 0 },
+      grid: { left: 12, right: 24, top: 34, bottom: 20, containLabel: true },
+      xAxis: { type: "value", axisLabel: { formatter: (v: number) => fmtInt(v) } },
+      yAxis: { type: "category", data: tipos },
+      series: presentSevs.map((s) => ({
+        name: sevLabel(s),
+        type: "bar",
+        stack: "total",
+        itemStyle: { color: sevColor(s, isDark) },
+        data: tipos.map((t) => countFor(t, s)),
+      })),
+    });
+
+    attachChartA11y(
+      chartId,
+      "Contagem de alertas por tipo e gravidade.",
+      ["Tipo", ...presentSevs.map(sevLabel)],
+      tipos.map((t) => [t, ...presentSevs.map((s) => fmtInt(countFor(t, s)))]),
+    );
+  };
+
+  const loadAll = async () => {
+    const signal = reqCtrl.nextSignal();
+    renderSkeleton(stateEl, 2, false);
+    const qs = new URLSearchParams({ days: String(days) });
+    if (meso !== "Todas") qs.set("meso", meso);
+    if (severity !== "") qs.set("severity", severity);
+    const qsRec = new URLSearchParams(qs);
+    qsRec.set("limit", String(PAGE_SIZE));
+    qsRec.set("offset", String(offset));
+
+    try {
+      const [metaRes, resumoRes, tipoRes, munRes, recRes] = await Promise.all([
+        fetch("/api/v1/ref/alerts-meta", { signal }),
+        fetch(`/api/v1/alertas/resumo?${qs.toString()}`, { signal }),
+        fetch(`/api/v1/alertas/por-tipo?${qs.toString()}`, { signal }),
+        fetch(`/api/v1/alertas/municipios?${qs.toString()}`, { signal }),
+        fetch(`/api/v1/alertas/recentes?${qsRec.toString()}`, { signal }),
+      ]);
+      if (!resumoRes.ok || !tipoRes.ok || !recRes.ok) throw new Error("Falha ao consultar alertas");
+
+      clearState(stateEl);
+      if (metaRes.ok) {
+        const meta = (await metaRes.json()) as { max_date: string | null };
+        setPageMetaDate("alertas-caption", meta.max_date);
+      }
+
+      const resumo = (await resumoRes.json()) as Resumo;
+      const porTipo = ((await tipoRes.json()) as { rows: PorTipoRow[] }).rows;
+      const municipios = munRes.ok ? ((await munRes.json()) as { rows: MunicipioRow[] }).rows : [];
+      const recentes = (await recRes.json()) as RecentesResponse;
+
+      const extremosRows = porTipo.filter((r) => EXTREME_ALERT_TYPES.has(r.alert_type));
+      const desviosRows = porTipo.filter((r) => ANOMALY_ALERT_TYPES.has(r.alert_type));
+      const extremosTotal = extremosRows.reduce((s, r) => s + r.qtd, 0);
+      const rareTypes = [...new Set(extremosRows.map((r) => r.alert_type_pt))];
+
+      // Destaques ANTES do total: municípios afetados e eventos raros primeiro!
+      renderMetricStrip(document.getElementById("alertas-destaques"), [
+        {
+          label: "Municípios afetados",
+          value: municipios.length >= 15 && meso === "Todas" ? `${fmtInt(municipios.length)}+` : fmtInt(municipios.length),
+          subtext: municipios[0] ? `Mais frequente: ${municipios[0].city_name} (${fmtInt(municipios[0].alertas)})` : "Nenhum município afetado",
+        },
+        {
+          label: "Eventos extremos",
+          value: fmtInt(extremosTotal),
+          subtext: rareTypes.length > 0 ? rareTypes.join(", ") : "Nenhum evento extremo registrado",
+        },
+        {
+          label: "Total de alertas",
+          value: fmtInt(resumo.total),
+          subtext: `Crítica: ${fmtInt(resumo.critical)} · Alta: ${fmtInt(resumo.high)} · Média: ${fmtInt(resumo.medium)} · Baixa: ${fmtInt(resumo.low)}`,
+        },
+      ]);
+
+      renderCategoryChart("chart-extremos", "msg-extremos-vazio", extremosRows, "Nenhum evento extremo no período selecionado.");
+      renderCategoryChart("chart-desvios", "msg-desvios-vazio", desviosRows, "Nenhum desvio da média de 30 dias no período selecionado.");
+
+      const tableEl = document.getElementById("tabela-alertas-recentes") as HTMLTableElement | null;
+      const emptyRec = document.getElementById("msg-recentes-vazio");
+      const metaEl = document.getElementById("alertas-lista-meta");
+
+      if (metaEl !== null) {
+        if (recentes.total === 0) {
+          metaEl.textContent = "Nenhum alerta para o filtro selecionado.";
+        } else {
+          const start = offset + 1;
+          const end = Math.min(offset + recentes.rows.length, recentes.total);
+          metaEl.textContent = `Exibindo ${fmtInt(start)} a ${fmtInt(end)} de ${fmtInt(recentes.total)} alertas.`;
+        }
+      }
+
+      if (tableEl !== null) {
+        const ok = renderTable(
+          tableEl,
+          recentes.rows.map((r) => ({
+            cells: [
+              formatarDataISO(r.date),
+              { text: r.city_name, href: `/cidades/${slugifyCity(r.city_name)}` },
+              r.mesoregion ?? "—",
+              r.alert_type_pt,
+              { text: r.severity_pt, className: `sev-tag sev-tag--${r.severity}` },
+              fmt1(r.temp_max),
+              fmtSigned(r.anomalia),
+              fmt1(r.precip),
+              fmt1(r.vento_max),
+              r.uv_index_max !== null ? fmtInt(r.uv_index_max) : "—",
+            ],
+          })),
+          {
+            onEmpty: () => renderEmptyState(emptyRec, "Nenhum alerta encontrado para os filtros aplicados."),
+          },
+        );
+        if (ok) clearState(emptyRec);
+      }
+
+      if (prevBtn !== null) prevBtn.hidden = offset <= 0;
+      if (nextBtn !== null) nextBtn.hidden = offset + PAGE_SIZE >= recentes.total;
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl, "Não foi possível carregar os alertas climáticos.", () => void loadAll());
+    }
+  };
+
+  void fetch("/api/v1/ref/mesorregioes")
+    .then((r) => (r.ok ? r.json() : []))
+    .then((mesos: string[]) => {
+      if (mesoSelect === null) return;
+      for (const m of mesos) {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        mesoSelect.appendChild(opt);
+      }
+      if ([...mesoSelect.options].some((o) => o.value === meso)) mesoSelect.value = meso;
+    });
+
+  mesoSelect?.addEventListener("change", () => {
+    meso = mesoSelect.value;
+    offset = 0;
+    syncURL();
+    void loadAll();
+  });
+
+  sevSelect?.addEventListener("change", () => {
+    severity = sevSelect.value;
+    offset = 0;
+    syncURL();
+    void loadAll();
+  });
+
+  prevBtn?.addEventListener("click", () => {
+    offset = Math.max(0, offset - PAGE_SIZE);
+    syncURL();
+    void loadAll();
+  });
+
+  nextBtn?.addEventListener("click", () => {
+    offset += PAGE_SIZE;
+    syncURL();
+    void loadAll();
+  });
+
+  onUrlPop((params) => {
+    const d = Number(params.get("days"));
+    days = [7, 30, 60].includes(d) ? d : 7;
+    meso = params.get("meso") ?? "Todas";
+    severity = params.get("severity") ?? "";
+    offset = Math.max(0, Number(params.get("offset")) || 0);
+    periodCtrl.setValue(days);
+    if (mesoSelect !== null) mesoSelect.value = meso;
+    if (sevSelect !== null) sevSelect.value = severity;
+    void loadAll();
+  });
+
+  void loadAll();
 }

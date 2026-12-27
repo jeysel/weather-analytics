@@ -1,114 +1,101 @@
-{{ define "title" }}Weather Analytics · Clima de Santa Catarina{{ end }}
 {{ define "content" }}
-<header class="page-head">
-  <h1 class="heading-icon">{{ icon "sun-cloud" 26 }}<span>Clima de Santa Catarina</span></h1>
-  <p class="page-caption">
-    Leituras diárias e horárias de 295 municípios via Open-Meteo, com extremos recentes, sazonalidade e relatórios consolidados.
-  </p>
-</header>
+<div class="page-main">
+  <div id="home-state" hidden></div>
 
-<section class="kpi-row" id="home-kpis" aria-label="Indicadores gerais">
-  <div class="kpi"><span class="kpi-value" id="kpi-municipios">—</span><span class="kpi-label">Municípios monitorados</span></div>
-  <div class="kpi"><span class="kpi-value" id="kpi-mesorregioes">—</span><span class="kpi-label">Macrorregiões</span></div>
-  <div class="kpi"><span class="kpi-value" id="kpi-dias-historico">—</span><span class="kpi-label">Dias de histórico</span></div>
-  <div class="kpi"><span class="kpi-value" id="kpi-ultima-atualizacao">—</span><span class="kpi-label">Última atualização</span></div>
-</section>
+  <section id="home-hero" class="hero-grid">
+    <div class="hero-copy">
+      <p class="meta-line" id="home-periodo">Santa Catarina</p>
+      <h1 id="home-titulo">Carregando panorama da semana…</h1>
+      <p class="lead" id="home-texto">Comparando os últimos sete dias fechados com a mesma semana dos anos anteriores.</p>
 
-<section class="panel">
-  <h2 class="heading-icon">{{ icon "award" 20 }}<span>Extremos e recordes nos últimos 30 dias</span></h2>
-  <p class="section-desc">Principais marcas registradas no estado na janela mais recente.</p>
-  <div class="data-table">
-    <table id="tabela-home-extremos" hidden>
-      <thead>
-        <tr>
-          <th>Indicador</th>
-          <th class="col-num">Valor</th>
-          <th>Município</th>
-          <th>Data</th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-  </div>
-</section>
+      <div class="filter-field" style="margin-top: 4px">
+        <label for="home-busca">Veja o seu município</label>
+        <input id="home-busca" class="input input--search" list="home-municipios-list" placeholder="Digite o nome" autocomplete="off" />
+        <datalist id="home-municipios-list">
+          {{- range .Cities }}
+          <option value="{{ .Name }}"></option>
+          {{- end }}
+        </datalist>
+      </div>
 
-<section class="panel">
-  <h2 class="heading-icon">{{ icon "sun" 20 }}<span>Sazonalidade em Santa Catarina</span></h2>
-  <p class="section-desc">Médias históricas por estação do Hemisfério Sul (cruzamento de <code>mart_climate__daily_facts</code> com <code>dim_datas</code>).</p>
-  <div class="data-table">
-    <table id="tabela-home-sazonal" hidden>
-      <thead>
-        <tr>
-          <th>Estação</th>
-          <th class="col-num">Temp. máx. média (°C)</th>
-          <th class="col-num">Temp. média (°C)</th>
-          <th class="col-num">Temp. mín. média (°C)</th>
-          <th class="col-num">Amplitude média (°C)</th>
-          <th class="col-num">Chuva média/dia (mm)</th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-  </div>
-</section>
+      <div id="home-spotlight" class="city-spotlight" aria-live="polite" hidden>
+        <div>
+          <div class="city-spotlight__name"><a id="spot-nome" href="/cidades"></a></div>
+          <div class="caption" id="spot-macro"></div>
+        </div>
+        <dl class="kv-list">
+          <dt>Máxima média da semana</dt><dd><strong id="spot-max">—</strong></dd>
+          <dt id="spot-tipica-label">Mesma semana, anos anteriores</dt><dd id="spot-tipica">—</dd>
+          <dt id="spot-ultimo-label">Máxima no último dia</dt><dd id="spot-ultimo">—</dd>
+          <dt>Chuva na semana</dt><dd id="spot-chuva">—</dd>
+        </dl>
+      </div>
+    </div>
 
-<section class="findings" aria-label="Observabilidade do pipeline">
-  <div class="finding-card finding-accent">
-    <div class="finding-label">Qualidade e observabilidade do pipeline</div>
-    <p class="finding-desc" id="home-pipeline-health">
-      Coleta automática via Open-Meteo, processada por pipeline próprio
-      (BigQuery + dbt) com <code>dbt build</code> e testes de qualidade diários.
-    </p>
-  </div>
-  <div class="finding-card">
-    <div class="finding-label">Frequência de atualização</div>
-    <p class="finding-desc">
-      O pipeline roda em lote uma vez ao dia. Todos os filtros de período
-      ancoram na última data com dado real, nunca no relógio do servidor.
-    </p>
-  </div>
-</section>
+    <div class="hero-visual">
+      <div class="tabs tabs--compact" role="group" aria-label="Indicador do mapa" id="home-map-tabs">
+        <button type="button" class="tab-btn" data-metric="temp_max_media" aria-pressed="true">Máxima média</button>
+        <button type="button" class="tab-btn" data-metric="diferenca_temp_max" aria-pressed="false" id="home-tab-diff">Diferença histórica</button>
+        <button type="button" class="tab-btn" data-metric="precip_semana" aria-pressed="false">Chuva</button>
+      </div>
+      <div id="home-mapa" class="chart-box chart-box--map"></div>
+      <div id="home-mapa-legenda" class="chart-legend"></div>
+    </div>
+  </section>
 
-<section>
-  <h2>Explorar o dashboard</h2>
-  <p class="section-desc">Cada página responde a uma pergunta diferente sobre o mesmo dado climático.</p>
-  <div class="link-grid">
-    <a class="link-card" href="/temperatura">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "thermometer" 18 }}</span>Temperatura</div>
-      <div class="link-card-desc">Mapa coroplético de SC, rankings de calor e frio, tendência por macrorregião e anomalia térmica.</div>
-    </a>
-    <a class="link-card" href="/precipitacao">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "cloud-rain" 18 }}</span>Precipitação</div>
-      <div class="link-card-desc">Ranking e tabela de chuva acumulada, distribuição por intensidade e mapa por região.</div>
-    </a>
-    <a class="link-card" href="/alertas">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "alert-triangle" 18 }}</span>Alertas</div>
-      <div class="link-card-desc">Eventos climáticos extremos identificados automaticamente, com histórico filtrável.</div>
-    </a>
-    <a class="link-card" href="/horario">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "clock" 18 }}</span>Horário</div>
-      <div class="link-card-desc">Padrão de temperatura, umidade, vento e chuva hora a hora, com resumo tabular de extremos.</div>
-    </a>
-    <a class="link-card" href="/cidades">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "building" 18 }}</span>Cidades</div>
-      <div class="link-card-desc">Perfil climático completo de um município: temperatura, chuva, vento, UV e alertas.</div>
-    </a>
-    <a class="link-card" href="/comparativo">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "git-compare" 18 }}</span>Comparativo</div>
-      <div class="link-card-desc">Compare até 3 cidades lado a lado, veja o mapa de chuva por região ou um dia contra a média histórica.</div>
-    </a>
-    <a class="link-card" href="/relatorio-cidade">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "file-text" 18 }}</span>Relatório por cidade</div>
-      <div class="link-card-desc">Tabela consolidada por período, pronta para compartilhar ou exportar em CSV.</div>
-    </a>
-    <a class="link-card" href="/relatorio-mensal">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "calendar" 18 }}</span>Consolidado mensal</div>
-      <div class="link-card-desc">Resumo mês a mês por cidade: médias térmicas, chuva acumulada e dias com chuva.</div>
-    </a>
-    <a class="link-card" href="/relatorio-macrorregiao">
-      <div class="link-card-title"><span class="link-card-icon">{{ icon "map" 18 }}</span>Por macrorregião</div>
-      <div class="link-card-desc">Panorama das 8 macrorregiões em um período: médias, chuva e número de alertas.</div>
-    </a>
+  <section id="home-kpis" class="kpi-strip" aria-label="Indicadores da semana"></section>
+
+  <section class="section two-col">
+    <div class="two-col__wide">
+      <h2 id="home-serie-titulo">Máxima média diária nos últimos 30 dias</h2>
+      <p class="meta-line" style="margin: 6px 0 16px" id="home-serie-sub">Máxima média do estado por dia, em °C</p>
+      <div id="home-serie-chart" class="chart-box"></div>
+      <div id="home-serie-legenda" class="chart-legend"></div>
+    </div>
+
+    <div class="two-col__narrow">
+      <h2 id="home-macro-titulo">Máxima média da semana por macrorregião</h2>
+      <p class="meta-line" style="margin: 6px 0 16px" id="home-macro-sub">Comparação da semana atual com os anos anteriores, em °C</p>
+      <div id="home-macro-dots"></div>
+    </div>
+  </section>
+</div>
+
+<section id="processo" class="dark-band">
+  <div class="dark-band__inner">
+    <div class="dark-band__top">
+      <div>
+        <h2>Do requisito à tela, com registro de cada passo</h2>
+        <p class="dark-band__lead">
+          Este painel foi especificado de forma pública e implementado com agentes de IA.
+          Cada mudança nasce em uma spec numerada. A spec 028, por exemplo, criou o modelo
+          que hoje alimenta a tendência por macrorregião.
+        </p>
+      </div>
+      <div class="dark-band__actions">
+        <a class="btn btn--light" href="/como-foi-feito">Como foi feito</a>
+        <a href="https://github.com/jeysel/weather-analytics">Código no GitHub</a>
+        <a href="/docs">API</a>
+      </div>
+    </div>
+    <ol class="process-steps">
+      <li>
+        <div class="process-steps__title">Requisito</div>
+        <div class="process-steps__desc">Spec 028, REQ-1: ao executar o dbt, materializar uma linha por data e macrorregião.</div>
+      </li>
+      <li>
+        <div class="process-steps__title">Modelo dbt</div>
+        <div class="process-steps__desc">mart_climate__mesoregion_daily, com 8 linhas por dia em vez de 295.</div>
+      </li>
+      <li>
+        <div class="process-steps__title">API em Go</div>
+        <div class="process-steps__desc">/api/v1/temperatura/tendencia-mesorregiao lê o modelo dedicado mantendo o contrato.</div>
+      </li>
+      <li>
+        <div class="process-steps__title">Tela</div>
+        <div class="process-steps__desc">Tendência diária por macrorregião com destaque individual na página Temperatura.</div>
+      </li>
+    </ol>
   </div>
 </section>
 {{ end }}

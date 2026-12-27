@@ -1,32 +1,21 @@
-// Página Precipitação (spec 008) — migração de streamlit/pages/2_Precipitacao.py.
-//
-// 3 blocos lendo /api/v1/precipitacao/*:
-//   - Ranking de chuvosos (bar horizontal, cor por macrorregião)  -> /ranking
-//   - Distribuição por intensidade (pizza)                       -> /intensidade
-//   - Heatmap de chuva média por macrorregião (ignora `meso`)     -> /heatmap-mesorregiao
-//
-// Rótulo/cor por precipitation_class vêm de web/src/labels.ts (spec 014);
-// lista de macrorregiões e caption de data, da camada de referência.
+// Página Chuva (/precipitacao) — recordes 30d, mapa, bloco unificado ranking+tabela, intensidade e heatmap (spec 043).
 
-import { fmt1, formatarDataISO } from "../format";
-import { CLASS_COLORS, CLASS_LABELS_PT } from "../labels";
-import { renderTable } from "../table";
-import { byId, chartFor, setText, toggle } from "../ui";
+import { attachChartA11y, clearChart, setChartOption } from "../charts";
+import { renderMetricStrip } from "../components/metric-comparison";
+import { setPageMetaDate } from "../components/page-header";
+import { mountPeriodControl } from "../components/period-control";
+import { renderSCMap, type MapPiece } from "../components/sc-map";
+import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { downloadCSV, renderTable } from "../components/table";
+import { fmt1, fmtInt, formatarDataISO, formatarDiaMesISO, slugifyCity } from "../format";
+import { CLASS_COLORS, CLASS_LABELS_PT, CLASS_LIMITS_PT, RAIN_SCALE } from "../labels";
+import { onThemeChange } from "../theme";
+import { createRequestController, isAbortError, onUrlPop, readUrlParams, syncUrlParams } from "../url-state";
 
-interface RankItem {
+interface MapaRow {
   city_name: string;
   mesoregion: string | null;
-  total_mm: number | null;
-  dias_chuva: number;
-}
-interface IntRow {
-  precipitation_class: string | null;
-  qtd: number;
-}
-interface HeatRow {
-  date: string;
-  mesoregion: string | null;
-  avg_precip: number | null;
+  precip_total: number | null;
 }
 interface ChuvaTabelaRow {
   city_name: string;
@@ -36,252 +25,329 @@ interface ChuvaTabelaRow {
   maior_dia_mm: number | null;
   maior_dia_data: string | null;
 }
+interface IntensidadeRow {
+  precipitation_class: string | null;
+  qtd: number;
+}
+interface HeatRow {
+  date: string;
+  mesoregion: string | null;
+  avg_precip: number | null;
+}
+interface ExtremoRow {
+  indicador: string;
+  valor: number | null;
+  city_name: string | null;
+  date: string | null;
+}
 
-// Paleta categórica para as macrorregiões no ranking (o Streamlit deixa o
-// Plotly escolher; aqui fixamos para o resultado ser estável entre runs).
-const MESO_PALETTE = [
-  "#5470c6",
-  "#91cc75",
-  "#fac858",
-  "#ee6666",
-  "#73c0de",
-  "#3ba272",
-  "#fc8452",
-  "#9a60b4",
+const RAIN_PIECES: MapPiece[] = [
+  { lt: 10, label: "menos de 10", color: RAIN_SCALE[0] },
+  { gte: 10, lt: 50, label: "10 a 50", color: RAIN_SCALE[1] },
+  { gte: 50, lt: 100, label: "50 a 100", color: RAIN_SCALE[2] },
+  { gte: 100, lt: 200, label: "100 a 200", color: RAIN_SCALE[3] },
+  { gte: 200, label: "200 ou mais mm", color: RAIN_SCALE[4] },
 ];
 
-async function popularMesorregioes(select: HTMLSelectElement): Promise<void> {
-  const resposta = await fetch("/api/v1/ref/mesorregioes");
-  if (!resposta.ok) return;
-  for (const meso of (await resposta.json()) as string[]) {
-    const opt = document.createElement("option");
-    opt.value = meso;
-    opt.textContent = meso;
-    select.appendChild(opt);
-  }
-}
+export function initPrecipitacao(): void {
+  const mesoSelect = document.getElementById("precip-meso") as HTMLSelectElement | null;
+  const stateEl = document.getElementById("precip-state");
+  const csvBtn = document.getElementById("precip-csv-btn") as HTMLButtonElement | null;
+  const reqCtrl = createRequestController();
 
-async function carregarCaption(): Promise<void> {
-  const resposta = await fetch("/api/v1/ref/daily-meta");
-  if (!resposta.ok) return;
-  const meta = (await resposta.json()) as { max_date: string | null };
-  if (meta.max_date !== null) {
-    setText("precip-caption", `Dados disponíveis até ${formatarDataISO(meta.max_date)}`);
-  }
-}
+  const initialParams = readUrlParams();
+  let days = [7, 30, 90].includes(Number(initialParams.get("days"))) ? Number(initialParams.get("days")) : 30;
+  let meso = initialParams.get("meso") ?? "Todas";
+  let lastMapaRows: MapaRow[] = [];
+  let lastTableRows: ChuvaTabelaRow[] = [];
 
-// ── Ranking de chuvosos ─────────────────────────────────────────────────────
-function renderRanking(rows: RankItem[], meso: string, days: number): void {
-  const legenda =
-    meso === "Todas" ? `Top 20 — últimos ${days} dias` : `${meso} — últimos ${days} dias`;
-  setText("ranking-titulo", `Maior precipitação acumulada — ${legenda}`);
-
-  const chart = chartFor("chart-ranking");
-  if (chart === null) return;
-  const validos = rows.filter((r) => typeof r.total_mm === "number");
-  if (validos.length === 0) {
-    toggle(byId("msg-ranking-vazio"), true);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-ranking-vazio"), false);
-
-  const linhas = [...validos].reverse(); // maior no topo
-  const cidades = linhas.map((r) => r.city_name);
-  const mesos = [...new Set(linhas.map((r) => r.mesoregion ?? "—"))];
-  const diasChuva = new Map(linhas.map((r) => [r.city_name, r.dias_chuva]));
-
-  const container = byId<HTMLElement>("chart-ranking");
-  if (container !== null) container.style.height = `${Math.max(520, linhas.length * 22)}px`;
-  chart.resize();
-
-  chart.setOption(
-    {
-      tooltip: {
-        trigger: "item",
-        formatter: (p: { name: string; seriesName: string; value: number | null }) =>
-          `${p.name} — ${p.seriesName}<br/>Acumulado: ${fmt1(p.value)} mm<br/>Dias com chuva: ${
-            diasChuva.get(p.name) ?? 0
-          }`,
-      },
-      legend: { top: 0, type: "scroll" },
-      grid: { left: 8, right: 24, top: 32, bottom: 8, containLabel: true },
-      xAxis: { type: "value", name: "Acumulado (mm)" },
-      yAxis: { type: "category", data: cidades },
-      series: mesos.map((m, i) => ({
-        name: m,
-        type: "bar",
-        stack: "total",
-        itemStyle: { color: MESO_PALETTE[i % MESO_PALETTE.length] },
-        data: linhas.map((r) => ((r.mesoregion ?? "—") === m ? r.total_mm : null)),
-      })),
+  const periodCtrl = mountPeriodControl(document.getElementById("precip-periodo"), {
+    options: [7, 30, 90],
+    initial: days,
+    onChange: (d) => {
+      days = d;
+      syncUrlParams({ days: String(days), meso: meso === "Todas" ? "" : meso }, "push");
+      void loadAll();
     },
-    true,
-  );
-}
+  });
 
-// ── Distribuição por intensidade (barras horizontais — substitui pizza) ─────
-function renderIntensidade(rows: IntRow[], days: number): void {
-  setText("intensidade-titulo", `Distribuição por intensidade — últimos ${days} dias`);
-  const chart = chartFor("chart-intensidade");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    toggle(byId("msg-intensidade-vazio"), true);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-intensidade-vazio"), false);
+  csvBtn?.addEventListener("click", () => {
+    downloadCSV(
+      ["Município", "Macrorregião", "Acumulado (mm)", "Dias de chuva", "Maior dia (mm)", "Data do pico"],
+      lastTableRows.map((r) => [
+        r.city_name,
+        r.mesoregion ?? "",
+        r.precip_acumulada,
+        r.dias_chuva,
+        r.maior_dia_mm,
+        r.maior_dia_data ? formatarDataISO(r.maior_dia_data) : "",
+      ]),
+      `weather-analytics-chuva-${days}d.csv`,
+    );
+  });
 
-  const total = rows.reduce((acc, r) => acc + r.qtd, 0) || 1;
-  const ordenados = [...rows].sort((a, b) => a.qtd - b.qtd); // maior no topo
-  const labels = ordenados.map((r) => CLASS_LABELS_PT[r.precipitation_class ?? "—"] ?? r.precipitation_class ?? "—");
+  const redrawMap = () => {
+    void renderSCMap({
+      chartId: "precip-mapa",
+      legendId: "precip-mapa-legenda",
+      unit: "mm",
+      pieces: RAIN_PIECES,
+      ariaLabel: "Mapa de precipitação acumulada nos municípios de Santa Catarina",
+      data: lastMapaRows.map((r) => ({
+        name: r.city_name,
+        value: r.precip_total,
+        extra: r.mesoregion ?? undefined,
+      })),
+    });
+  };
 
-  chart.setOption(
-    {
+  const renderIntensidade = (rows: IntensidadeRow[]) => {
+    const order = ["dry", "light", "moderate", "heavy", "extreme"];
+    const total = rows.reduce((s, r) => s + r.qtd, 0);
+    if (total === 0) {
+      clearChart("chart-intensidade");
+      return;
+    }
+    const ordered = order
+      .map((code) => ({
+        code,
+        label: `${CLASS_LABELS_PT[code] ?? code} (${CLASS_LIMITS_PT[code] ?? ""})`,
+        qtd: rows.find((r) => r.precipitation_class === code)?.qtd ?? 0,
+      }))
+      .reverse();
+
+    setChartOption("chart-intensidade", {
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
-        formatter: (params: Array<{ name: string; value: number }>) => {
-          const item = params[0];
+        formatter: (p: { dataIndex: number }[]) => {
+          const item = ordered[p[0]?.dataIndex ?? -1];
           if (!item) return "";
-          const pct = ((item.value / total) * 100).toFixed(1);
-          return `${item.name}: <strong>${item.value.toLocaleString("pt-BR")}</strong> município-dias (${pct}%)`;
+          const pct = (item.qtd / total) * 100;
+          return `<strong>${item.label}</strong><br/>${fmtInt(item.qtd)} registros (${fmt1(pct)}%)`;
         },
       },
-      grid: { left: 16, right: 96, top: 16, bottom: 24, containLabel: true },
-      xAxis: { type: "value", name: "Município-dias" },
-      yAxis: { type: "category", data: labels },
+      grid: { left: 12, right: 88, top: 12, bottom: 24, containLabel: true },
+      xAxis: { type: "value", axisLabel: { formatter: (v: number) => fmtInt(v) } },
+      yAxis: { type: "category", data: ordered.map((o) => o.label) },
       series: [
         {
           type: "bar",
-          data: ordenados.map((r) => {
-            const cru = r.precipitation_class ?? "—";
-            return {
-              value: r.qtd,
-              itemStyle: { color: CLASS_COLORS[cru] },
-            };
-          }),
+          data: ordered.map((o) => ({ value: o.qtd, itemStyle: { color: CLASS_COLORS[o.code] ?? "#1B5F92" } })),
           label: {
             show: true,
             position: "right",
-            formatter: (p: { value: number }) =>
-              `${p.value.toLocaleString("pt-BR")} (${((p.value / total) * 100).toFixed(1)}%)`,
+            formatter: (p: { value: number }) => `${fmt1((p.value / total) * 100)}%`,
           },
         },
       ],
-    },
-    true,
-  );
-}
+    });
+    attachChartA11y(
+      "chart-intensidade",
+      "Distribuição de registros diários por classe de intensidade de chuva.",
+      ["Classe", "Registros", "Percentual"],
+      [...ordered].reverse().map((o) => [o.label, fmtInt(o.qtd), `${fmt1((o.qtd / total) * 100)}%`]),
+    );
+  };
 
-// ── Heatmap por macrorregião ─────────────────────────────────────────────────
-function renderHeatmap(rows: HeatRow[], days: number): void {
-  setText("heatmap-titulo", `Precipitação média diária por macrorregião — últimos ${days} dias`);
-  const chart = chartFor("chart-heatmap");
-  if (chart === null) return;
-  if (rows.length === 0) {
-    toggle(byId("msg-heatmap-vazio"), true);
-    chart.clear();
-    return;
-  }
-  toggle(byId("msg-heatmap-vazio"), false);
-  const datas = [...new Set(rows.map((r) => r.date))].sort();
-  const mesos = [...new Set(rows.map((r) => r.mesoregion ?? "—"))].sort();
-  const data = rows.map((r) => [
-    datas.indexOf(r.date),
-    mesos.indexOf(r.mesoregion ?? "—"),
-    r.avg_precip,
-  ]);
-  const max = Math.max(...rows.map((r) => r.avg_precip ?? 0), 1);
-  chart.setOption(
-    {
+  const renderHeatmap = (rows: HeatRow[]) => {
+    if (rows.length === 0) {
+      clearChart("chart-precip-heatmap");
+      return;
+    }
+    const allDates = [...new Set(rows.map((r) => r.date))].sort();
+    const isMobile = window.innerWidth <= 720;
+    const dates = isMobile && allDates.length > 10 ? allDates.slice(-10) : allDates;
+    const sub = document.getElementById("precip-heatmap-sub");
+    if (sub !== null) {
+      sub.textContent = isMobile && allDates.length > 10
+        ? "Exibindo os últimos 10 dias fechados para leitura confortável na tela menor."
+        : "Precipitação média diária por macrorregião, em mm.";
+    }
+
+    const mesos = [...new Set(rows.map((r) => r.mesoregion).filter((m): m is string => m !== null))].sort();
+    const dIdx = new Map(dates.map((d, i) => [d, i]));
+    const mIdx = new Map(mesos.map((m, i) => [m, i]));
+    const pts: [number, number, number][] = [];
+    let maxVal = 10;
+    for (const r of rows) {
+      if (!r.mesoregion || r.avg_precip === null) continue;
+      const xi = dIdx.get(r.date);
+      const yi = mIdx.get(r.mesoregion);
+      if (xi === undefined || yi === undefined) continue;
+      pts.push([xi, yi, r.avg_precip]);
+      maxVal = Math.max(maxVal, r.avg_precip);
+    }
+
+    setChartOption("chart-precip-heatmap", {
       tooltip: {
         position: "top",
-        formatter: (p: { value: [number, number, number | null] }) =>
-          `${mesos[p.value[1]]} · ${formatarDataISO(datas[p.value[0]])}: ${fmt1(p.value[2] ?? null)} mm`,
+        formatter: (p: { value: [number, number, number] }) =>
+          `<strong>${mesos[p.value[1]] ?? ""}</strong><br/>${formatarDataISO(dates[p.value[0]])}: ${fmt1(p.value[2])} mm`,
       },
-      grid: { left: 140, right: 16, top: 8, bottom: 60, containLabel: true },
-      xAxis: { type: "category", data: datas.map(formatarDataISO), splitArea: { show: true } },
-      yAxis: { type: "category", data: mesos, splitArea: { show: true } },
+      grid: { left: 12, right: 20, top: 12, bottom: 56, containLabel: true },
+      xAxis: { type: "category", data: dates.map(formatarDiaMesISO) },
+      yAxis: { type: "category", data: mesos },
       visualMap: {
         min: 0,
-        max,
-        calculable: true,
+        max: Math.ceil(maxVal),
         orient: "horizontal",
         left: "center",
         bottom: 0,
-        inRange: { color: ["#f7fbff", "#6baed6", "#08306b"] },
+        inRange: { color: [...RAIN_SCALE] },
+        formatter: (v: number) => `${fmt1(v)} mm`,
       },
-      series: [{ type: "heatmap", data }],
-    },
-    true,
-  );
-}
+      series: [{ type: "heatmap", data: pts }],
+    });
+    attachChartA11y(
+      "chart-precip-heatmap",
+      "Chuva média diária por macrorregião.",
+      ["Macrorregião", "Último dia", "Chuva média (mm)"],
+      mesos.map((m) => {
+        const lastDate = dates[dates.length - 1];
+        const row = rows.find((r) => r.mesoregion === m && r.date === lastDate);
+        return [m, formatarDataISO(lastDate), fmt1(row?.avg_precip)];
+      }),
+    );
+  };
 
-// ── Tabela de chuva acumulada (integrada do antigo /relatorio-chuva-acumulada)
-function renderTabelaChuva(rows: ChuvaTabelaRow[], days: number): void {
-  setText("tabela-chuva-titulo", `Detalhamento de chuva acumulada — últimos ${days} dias (Top 20)`);
-  const tabela = byId<HTMLTableElement>("tabela-chuva-acumulada");
-  if (tabela === null) return;
-  if (rows.length === 0) {
-    tabela.hidden = true;
-    toggle(byId("msg-tabela-chuva-vazia"), true);
-    return;
-  }
-  toggle(byId("msg-tabela-chuva-vazia"), false);
-  renderTable(
-    tabela,
-    rows.slice(0, 20).map((r) => ({
-      cells: [
-        r.city_name,
-        r.mesoregion ?? "—",
-        fmt1(r.precip_acumulada),
-        String(r.dias_chuva),
-        fmt1(r.maior_dia_mm),
-        r.maior_dia_data !== null ? formatarDataISO(r.maior_dia_data) : "—",
-      ],
-    })),
-  );
-}
+  const loadAll = async () => {
+    const signal = reqCtrl.nextSignal();
+    renderSkeleton(stateEl, 2, false);
+    const mesoQS = meso !== "Todas" ? `&meso=${encodeURIComponent(meso)}` : "";
 
-// ── Orquestração ────────────────────────────────────────────────────────────
-function clampDias(raw: string): number {
-  const n = Number.parseInt(raw, 10);
-  if (Number.isNaN(n)) return 7;
-  return Math.min(90, Math.max(7, n));
-}
+    try {
+      const [metaRes, mapaRes, tabRes, intRes, heatRes, extRes] = await Promise.all([
+        fetch("/api/v1/ref/daily-meta", { signal }),
+        fetch(`/api/v1/temperatura/mapa?days=${days}`, { signal }),
+        fetch(`/api/v1/relatorio-chuva-acumulada/dados?dias=${days}${mesoQS}`, { signal }),
+        fetch(`/api/v1/precipitacao/intensidade?days=${days}${mesoQS}`, { signal }),
+        fetch(`/api/v1/precipitacao/heatmap-mesorregiao?days=${days}`, { signal }),
+        fetch(`/api/v1/relatorio-extremos/dados?dias=30${mesoQS}`, { signal }),
+      ]);
+      if (!tabRes.ok || !mapaRes.ok) throw new Error("Falha na consulta");
 
-async function carregar(meso: string, days: number): Promise<void> {
-  const mesoQs = meso === "Todas" ? "" : `&meso=${encodeURIComponent(meso)}`;
-  const [rankResp, intResp, heatResp, tabResp] = await Promise.all([
-    fetch(`/api/v1/precipitacao/ranking?days=${days}${mesoQs}`),
-    fetch(`/api/v1/precipitacao/intensidade?days=${days}${mesoQs}`),
-    fetch(`/api/v1/precipitacao/heatmap-mesorregiao?days=${days}`),
-    fetch(`/api/v1/relatorio-chuva-acumulada/dados?dias=${days}${mesoQs}`),
-  ]);
-  if (!rankResp.ok || !intResp.ok || !heatResp.ok) {
-    const status = [rankResp, intResp, heatResp].find((r) => !r.ok)?.status ?? 0;
-    setText("precip-erro", `Erro ao carregar dados (HTTP ${status})`);
-    return;
-  }
-  toggle(byId("precip-erro"), false);
-  renderRanking(((await rankResp.json()) as { rows: RankItem[] }).rows, meso, days);
-  renderIntensidade(((await intResp.json()) as { rows: IntRow[] }).rows, days);
-  renderHeatmap(((await heatResp.json()) as { rows: HeatRow[] }).rows, days);
-  if (tabResp.ok) {
-    renderTabelaChuva(((await tabResp.json()) as { rows: ChuvaTabelaRow[] }).rows, days);
-  }
-}
+      clearState(stateEl);
+      if (metaRes.ok) {
+        const meta = (await metaRes.json()) as { max_date: string | null };
+        setPageMetaDate("precip-caption", meta.max_date);
+      }
 
-export function initPrecipitacao(): void {
-  const select = byId<HTMLSelectElement>("filtro-mesorregiao");
-  const diasInput = byId<HTMLInputElement>("filtro-dias");
-  if (select === null || diasInput === null) return;
+      if (extRes.ok) {
+        const ext = (await extRes.json()) as { rows: ExtremoRow[] };
+        const nonThermal = ext.rows.filter(
+          (r) => !r.indicador.includes("temperatura") && !r.indicador.includes("amplitude"),
+        );
+        const container = document.getElementById("precip-recordes");
+        if (container !== null) {
+          renderMetricStrip(
+            container,
+            nonThermal.map((r) => {
+              const unit = r.indicador.includes("mm") ? " mm" : r.indicador.includes("km/h") ? " km/h" : "";
+              return {
+                label: r.indicador.replace(" (mm)", "").replace(" (km/h)", ""),
+                value: `${fmt1(r.valor)}${unit}`,
+                subtext: r.city_name ? `${r.city_name} · ${formatarDataISO(r.date)}` : "—",
+              };
+            }),
+          );
+          nonThermal.forEach((r, idx) => {
+            if (!r.city_name) return;
+            const sub = container.querySelectorAll(".kpi-item__sub")[idx];
+            if (sub) {
+              sub.replaceChildren();
+              const a = document.createElement("a");
+              a.href = `/cidades/${slugifyCity(r.city_name)}`;
+              a.textContent = r.city_name;
+              sub.appendChild(a);
+              sub.appendChild(document.createTextNode(` · ${formatarDataISO(r.date)}`));
+            }
+          });
+        }
+      }
 
-  void carregarCaption();
-  void popularMesorregioes(select).then(() => carregar(select.value, clampDias(diasInput.value)));
+      const mapa = (await mapaRes.json()) as { rows: MapaRow[] };
+      lastMapaRows = meso === "Todas" ? mapa.rows : mapa.rows.filter((r) => r.mesoregion === meso);
+      redrawMap();
 
-  const rerender = (): void => void carregar(select.value, clampDias(diasInput.value));
-  select.addEventListener("change", rerender);
-  diasInput.addEventListener("change", rerender);
+      const tabData = (await tabRes.json()) as { rows: ChuvaTabelaRow[] };
+      lastTableRows = tabData.rows;
+      const titulo = document.getElementById("precip-ranking-titulo");
+      if (titulo !== null) {
+        titulo.textContent = meso === "Todas"
+          ? `Maiores acumulados de chuva — últimos ${days} dias (Top 25)`
+          : `Chuva acumulada em ${meso} — últimos ${days} dias`;
+      }
+      const tableEl = document.getElementById("tabela-precip") as HTMLTableElement | null;
+      const emptyEl = document.getElementById("precip-tabela-vazio");
+      if (tableEl !== null) {
+        const limit = meso === "Todas" ? 25 : undefined;
+        const ok = renderTable(
+          tableEl,
+          tabData.rows.map((r) => ({
+            cells: [
+              { text: r.city_name, href: `/cidades/${slugifyCity(r.city_name)}` },
+              r.mesoregion ?? "—",
+              fmt1(r.precip_acumulada),
+              fmtInt(r.dias_chuva),
+              fmt1(r.maior_dia_mm),
+              formatarDataISO(r.maior_dia_data),
+            ],
+          })),
+          {
+            limit,
+            onEmpty: () => renderEmptyState(emptyEl, "Nenhum registro de precipitação para o filtro escolhido."),
+          },
+        );
+        if (ok) clearState(emptyEl);
+        if (csvBtn !== null) csvBtn.hidden = !ok;
+      }
+
+      if (intRes.ok) {
+        const iData = (await intRes.json()) as { rows: IntensidadeRow[] };
+        renderIntensidade(iData.rows);
+      }
+      if (heatRes.ok) {
+        const hData = (await heatRes.json()) as { rows: HeatRow[] };
+        renderHeatmap(hData.rows);
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl, "Não foi possível carregar os dados de chuva.", () => void loadAll());
+    }
+  };
+
+  void fetch("/api/v1/ref/mesorregioes")
+    .then((r) => (r.ok ? r.json() : []))
+    .then((mesos: string[]) => {
+      if (mesoSelect === null) return;
+      for (const m of mesos) {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        mesoSelect.appendChild(opt);
+      }
+      if ([...mesoSelect.options].some((o) => o.value === meso)) mesoSelect.value = meso;
+    });
+
+  mesoSelect?.addEventListener("change", () => {
+    meso = mesoSelect.value;
+    syncUrlParams({ days: String(days), meso: meso === "Todas" ? "" : meso }, "push");
+    void loadAll();
+  });
+
+  onUrlPop((params) => {
+    const d = Number(params.get("days"));
+    days = [7, 30, 90].includes(d) ? d : 30;
+    meso = params.get("meso") ?? "Todas";
+    periodCtrl.setValue(days);
+    if (mesoSelect !== null) mesoSelect.value = meso;
+    void loadAll();
+  });
+
+  onThemeChange(() => {
+    if (lastMapaRows.length > 0) redrawMap();
+  });
+
+  void loadAll();
 }
