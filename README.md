@@ -63,7 +63,7 @@ O núcleo do projeto vive em [`dbt/`](dbt/), seguindo a convenção `staging →
 ### Testes e Governança
 - **Execução em ordem de DAG (`dbt build`):** falhas em `staging` interrompem o pipeline antes de propagar dados inválidos aos `marts`.
 - **Testes genéricos:** unicidade e não-nulidade de `surrogate_key`, `accepted_values` em classes de precipitação/UV/alertas e `accepted_range` físico (temperaturas, umidade, chuva, vento, `daylight_hours`).
-- **Testes singulares (`dbt/tests/`):** integridade referencial de alertas (`test_alerts_have_valid_location`), consistência térmica (`test_temp_min_less_than_max`), completude dos últimos 30 dias fechados (`test_no_date_gaps_per_location`, `error`) e da série completa desde 2021 (`test_no_date_gaps_full_history`, `warn` até conclusão da recarga, com seed de exceções `data_gap_exceptions`), consistência de contagens em `mart_climate__mesoregion_daily` (`test_mesoregion_daily_counts_match`), unicidade da chave composta (`test_unique_daily_facts_pk`) e frescor por município (`test_raw_data_freshness`).
+- **Testes singulares (`dbt/tests/`):** integridade referencial de alertas (`test_alerts_have_valid_location`), consistência térmica (`test_temp_min_less_than_max`), completude dos últimos 30 dias fechados (`test_no_date_gaps_per_location`, `error`) e da série completa desde 2021 (`test_no_date_gaps_full_history`, `error`, com seed de exceções `data_gap_exceptions`), consistência de contagens em `mart_climate__mesoregion_daily` (`test_mesoregion_daily_counts_match`), unicidade da chave composta (`test_unique_daily_facts_pk`) e frescor por município (`test_raw_data_freshness`).
 - **Freshness na fonte:** `dbt source freshness` monitora `_extracted_at` com SLA de alerta em 25h e erro em 49h.
 
 ---

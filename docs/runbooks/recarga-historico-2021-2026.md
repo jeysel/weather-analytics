@@ -2,6 +2,12 @@
 
 Este roteiro executa o preenchimento das lacunas históricas identificadas em `mart_climate__daily_facts` (spec 045), ativa os testes de completude (spec 046) e aplica a extensão de `dim_datas` a partir de `2021-01-01` (spec 034).
 
+> **Executado em 2026-12-27.** Resultado e fontes usadas na [spec 045](../specs/045-recarga-seletiva-historico/spec.md). O que diferiu do roteiro:
+> - Os comandos rodaram como Jobs avulsos no cluster, clonados do CronJob do pipeline, e não com `docker run`.
+> - A conta do pipeline não pode criar datasets: o dono do projeto precisa criar `backup_AAAAMMDD` antes do Passo 3.
+> - `weather_raw.open_meteo_daily` tinha expiração de partição de 60 dias. Ela foi removida depois da cópia de segurança; sem isso, os dias antigos recarregados sumiriam da camada bruta.
+> - As cópias em `backup_20261227` expiram sozinhas em 2027-02-25. Depois disso, as opções A e B do Passo 7 deixam de funcionar.
+
 > **Regras de segurança**
 > - Execute no servidor do pipeline usando a configuração e credenciais já existentes lá (não crie credencial nova).
 > - **Nunca** use a tag `latest` durante a recarga: fixe a imagem pela tag do SHA curto publicado após o merge (`IMAGE=ghcr.io/jeysel/weather-pipeline:<SHA>`).
@@ -171,7 +177,7 @@ Antes de escolher a fonte de cada período da recarga, compare as duas APIs da O
 
 2. Consulte as duas APIs **por intervalo** (cada janela de 10 dias com os 8 municípios em uma única requisição em lote, fazendo **pausa de 2 segundos entre os pedidos**, somente leitura):
    - **Historical Forecast API:** `https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=<8_lats>&longitude=<8_lons>&start_date=YYYY-MM-10&end_date=YYYY-MM-19&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
-   - **Archive API (ERA5):** `https://archive-api.open-meteo.com/v1/archive?latitude=<8_lats>&longitude=<8_lons>&start_date=YYYY-MM-10&end_date=YYYY-MM-19&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
+   - **Archive API:** `https://archive-api.open-meteo.com/v1/archive?latitude=<8_lats>&longitude=<8_lons>&start_date=YYYY-MM-10&end_date=YYYY-MM-19&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America/Sao_Paulo`
    - Total de requisições: 24 janelas × 2 APIs = **48 chamadas** (com `sleep 2` entre cada pedido).
 
 3. Calcule, **por variável (`temp_max_c`, `temp_min_c`, `precipitation_mm`), por fonte e por ano (2021 a 2026)**, apenas nas datas presentes no mart:
@@ -347,7 +353,7 @@ run_pipe dbt test --project-dir /app/dbt --profiles-dir /app/pipeline --no-use-c
   --select test_unique_daily_facts_pk test_no_date_gaps_per_location test_no_date_gaps_full_history test_mesoregion_daily_counts_match
 ```
 
-- Se `test_no_date_gaps_full_history` retornar **0 linhas**, o teste pode ser promovido de `severity = 'warn'` para `severity = 'error'` em um commit futuro.
+- Se `test_no_date_gaps_full_history` retornar **0 linhas**, o teste pode ser promovido de `severity = 'warn'` para `severity = 'error'` (feito em 2026-12-27).
 - Se alguma data continuar irrecuperável na origem, registre o período e o motivo público em `dbt/seeds/data_gap_exceptions.csv`.
 
 ---
