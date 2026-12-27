@@ -69,9 +69,10 @@ type HomeMunicipioItem struct {
 	TempMaxMedia     *float64 `json:"temp_max_media"`
 	TempMaxTipica    *float64 `json:"temp_max_tipica"`
 	DiferencaTempMax *float64 `json:"diferenca_temp_max"`
-	TempMaxUltimoDia *float64 `json:"temp_max_ultimo_dia"`
-	PrecipSemana     *float64 `json:"precip_semana"`
-	TempMaxAbs       *float64 `json:"temp_max_abs,omitempty"`
+	TempMaxUltimoDia   *float64 `json:"temp_max_ultimo_dia"`
+	PrecipSemana       *float64 `json:"precip_semana"`
+	PrecipSemanaTipica *float64 `json:"precip_semana_tipica,omitempty"`
+	TempMaxAbs         *float64 `json:"temp_max_abs,omitempty"`
 	TempMaxAbsData   *string  `json:"temp_max_abs_data,omitempty"`
 	TempMinAbs       *float64 `json:"temp_min_abs,omitempty"`
 	TempMinAbsData   *string  `json:"temp_min_abs_data,omitempty"`
@@ -689,15 +690,21 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 			}
 		}
 
-		var tipCity *float64
+		var tipCity, tipPrecipCity *float64
 		if hasHistory && comparableCities[cur.CityName] {
-			var hVals []float64
+			var hVals, hPrecipVals []float64
 			for _, k := range validOffsets {
-				if hr, ok := cityData[cur.CityName][k]; ok && hr.TempMaxAvg.Valid {
-					hVals = append(hVals, hr.TempMaxAvg.Float64)
+				if hr, ok := cityData[cur.CityName][k]; ok {
+					if hr.TempMaxAvg.Valid {
+						hVals = append(hVals, hr.TempMaxAvg.Float64)
+					}
+					if hr.PrecipSum.Valid {
+						hPrecipVals = append(hPrecipVals, hr.PrecipSum.Float64)
+					}
 				}
 			}
 			tipCity = meanSlice(hVals)
+			tipPrecipCity = meanSlice(hPrecipVals)
 			if macroName != "" && curMaxCity != nil && tipCity != nil {
 				macroCur[macroName] = append(macroCur[macroName], cur.TempMaxAvg.Float64)
 				macroHist[macroName] = append(macroHist[macroName], *tipCity)
@@ -707,18 +714,19 @@ func (s *Service) computeHomeResumo(ctx context.Context, anchorDate civil.Date) 
 		}
 
 		municipios = append(municipios, HomeMunicipioItem{
-			Nome:             cur.CityName,
-			Slug:             citySlug,
-			Macrorregiao:     macroName,
-			TempMaxMedia:     curMaxCity,
-			TempMaxTipica:    tipCity,
-			DiferencaTempMax: diffPtr(curMaxCity, tipCity),
-			TempMaxUltimoDia: curLastDay,
-			PrecipSemana:     curPrecipCity,
-			TempMaxAbs:       maxAbs,
-			TempMaxAbsData:   maxAbsDate,
-			TempMinAbs:       minAbs,
-			TempMinAbsData:   minAbsDate,
+			Nome:               cur.CityName,
+			Slug:               citySlug,
+			Macrorregiao:       macroName,
+			TempMaxMedia:       curMaxCity,
+			TempMaxTipica:      tipCity,
+			DiferencaTempMax:   diffPtr(curMaxCity, tipCity),
+			TempMaxUltimoDia:   curLastDay,
+			PrecipSemana:       curPrecipCity,
+			PrecipSemanaTipica: tipPrecipCity,
+			TempMaxAbs:         maxAbs,
+			TempMaxAbsData:     maxAbsDate,
+			TempMinAbs:         minAbs,
+			TempMinAbsData:     minAbsDate,
 		})
 	}
 	sort.Slice(municipios, func(i, j int) bool {
