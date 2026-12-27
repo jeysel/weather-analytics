@@ -6,12 +6,13 @@
 ## Status
 [ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [x] com pendências
 
-Decisão implementada em 2026-12-27 (**Opção B**: `dim_datas` a partir de `2021-01-01`, limite mínimo de 30 dias distintos por estação em `mart_climate__seasonal`, e período dinâmico já exibido em `/metodologia` pela API). Pendente apenas execução da consulta comparativa e do `dbt build` pelo dono no BigQuery.
+Decisão implementada em 2026-12-27 (**Opção B**: `dim_datas` a partir de `2021-01-01`, limite mínimo de 30 dias distintos por estação em `mart_climate__seasonal`, e período dinâmico já exibido em `/metodologia` pela API). Consulta comparativa e reconstrução dos marts executadas em 2026-12-27; resta confirmar V3.
 
 ## Pendências
 - [x] Escolher entre as opções A, B e C (**Opção B** aprovada em 2026-12-27).
 - [x] Confirmar que `/metodologia` exibe o período real retornado pela API (`web/src/pages/metodologia.ts` lê `first_date`, `last_date` e `days_count`, sem texto fixo).
-- [ ] **PENDENTE (dono / BigQuery):** Executar a consulta comparativa (com vs. sem 2021–2023) antes do `dbt build` e registrar a tabela resultante abaixo.
+- [x] Executar a consulta comparativa (com vs. sem 2021–2023) e registrar o resultado. Rodou em 2026-12-27, depois da recarga da spec 045, e não antes do `dbt build` como previsto; os dois recortes usam a mesma base.
+- [ ] **PENDENTE:** V3, confirmar se alguma ferramenta externa lê `dim_datas`.
 
 ## Resumo
 Decidir se as médias por estação da home devem incluir os dados de 2021 a 2023, hoje ignorados, e
@@ -118,6 +119,20 @@ GROUP BY estacao
 ORDER BY estacao, recorte;
 ```
 
+### Resultado da comparação (2026-12-27, após a recarga da spec 045)
+| Estação | Recorte | Máx. média (°C) | Média (°C) | Mín. média (°C) | Amplitude (°C) | Chuva (mm/dia) | Dias |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Verão | 2021+ | 28,1 | 23,5 | 19,0 | 9,2 | 5,68 | 537 |
+| Verão | 2024+ | 28,6 | 23,9 | 19,3 | 9,3 | 5,60 | 267 |
+| Outono | 2021+ | 22,8 | 18,4 | 14,0 | 8,8 | 4,29 | 552 |
+| Outono | 2024+ | 23,5 | 19,1 | 14,7 | 8,8 | 4,29 | 276 |
+| Inverno | 2021+ | 21,1 | 16,3 | 11,5 | 9,5 | 4,39 | 564 |
+| Inverno | 2024+ | 20,9 | 16,1 | 11,3 | 9,7 | 5,13 | 282 |
+| Primavera | 2021+ | 25,1 | 20,6 | 16,1 | 9,0 | 6,52 | 534 |
+| Primavera | 2024+ | 25,2 | 20,7 | 16,1 | 9,1 | 6,15 | 267 |
+
+Cobertura por ano: 295 municípios em todos os dias de 2021 (365), 2022 (365), 2023 (365), 2024 (366), 2025 (365) e 2026 (361, até 27/12). O recorte 2021+ é o publicado em `mart_climate__seasonal`.
+
 ### Componentes afetados
 - A e B: `api/internal/web/templates/home.html` e a forma de obter o período (API ou texto).
 - B: `dbt/models/marts/dim_datas.sql`, `schema/dim_datas.yml`, `README.md` e
@@ -130,10 +145,10 @@ ORDER BY estacao, recorte;
   (ver V3).
 
 ## Critérios de aceite
-- [ ] Cobertura por ano registrada nesta spec.
-- [ ] Tabela das cinco médias por estação, com e sem 2021 a 2023.
-- [ ] Opção escolhida, com motivo e data.
-- [ ] Se A ou B: o período exibido confere com as datas usadas no cálculo.
+- [x] Cobertura por ano registrada nesta spec.
+- [x] Tabela das cinco médias por estação, com e sem 2021 a 2023.
+- [x] Opção escolhida, com motivo e data.
+- [x] Se A ou B: o período exibido confere com as datas usadas no cálculo.
 
 ## Casos de borda
 - Ano incompleto no início do histórico → pesa mais numa estação; considerar só anos completos.
@@ -149,21 +164,21 @@ ORDER BY estacao, recorte;
 - Relacionada: [[029-mart-sazonal]], que preserva o período atual até esta decisão.
 
 ## Decisões e pendências
-Nada abaixo foi decidido. A recomendação é do rascunho. Ao resolver um item, trocar "PENDENTE" pela
+A recomendação é do rascunho. Ao resolver um item, trocar "PENDENTE" pela
 resposta e a data.
 
 ### Decisões do responsável
 | ID | Decisão | Recomendação | Bloqueia | Situação |
 |---|---|---|---|---|
-| D1 | O resumo deve incluir 2021 a 2023? | Sim, se V1 confirmar anos completos | Implementação | **PENDENTE** |
-| D2 | A home deve mostrar o período usado? | Sim, em qualquer caso | Implementação | **PENDENTE** |
-| D3 | Qual o limite de bytes aprovado para a avaliação? | 1 GB | Início | **PENDENTE** |
+| D1 | O resumo deve incluir 2021 a 2023? | Sim, se V1 confirmar anos completos | Implementação | Sim, opção B (2026-12-27) |
+| D2 | A home deve mostrar o período usado? | Sim, em qualquer caso | Implementação | Sim, em `/metodologia` (2026-12-27) |
+| D3 | Qual o limite de bytes aprovado para a avaliação? | 1 GB | Início | Consulta executada com 44,4 MiB (2026-12-27) |
 
 ### Verificações
 | ID | A VERIFICAR | Como resolver | Bloqueia | Situação |
 |---|---|---|---|---|
-| V1 | O histórico de 2021 a 2023 ainda existe, e os anos estão completos? | Data mínima e contagem de dias por ano no mart diário | D1 | **PENDENTE, parcial** (2026-12-12): `/api/v1/ref/daily-meta` informa 2021-01-01 como primeira data. Falta a contagem de dias por ano |
-| V2 | Quanto mudam as médias? | Comparação do REQ-2 | D1 | **PENDENTE** |
+| V1 | O histórico de 2021 a 2023 ainda existe, e os anos estão completos? | Data mínima e contagem de dias por ano no mart diário | D1 | Resolvido (2026-12-27): anos completos, ver "Resultado da comparação" |
+| V2 | Quanto mudam as médias? | Comparação do REQ-2 | D1 | Resolvido (2026-12-27): até 0,7 °C no outono e 0,74 mm/dia no inverno |
 | V3 | Alguma ferramenta externa lê `dim_datas`? Um comentário do modelo cita o Looker Studio | Perguntar ao responsável ou consultar o histórico de jobs | Opção B | **PENDENTE** |
 
 ## Fora do escopo
