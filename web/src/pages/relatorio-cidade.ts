@@ -1,38 +1,11 @@
-// Página Relatório por Cidade (spec 013) —
-// migração de streamlit/pages/7_Relatorio_Cidade.py.
-//
-// Única página com ESTADO NA URL (deep link) e SEM gráfico. Lê/escreve
-// ?cidades=&inicio=&fim= na query string; a razão de existir é o
-// compartilhamento por link (botão -> wa.me).
-//
-// Referência: /api/v1/ref/cidades + /api/v1/ref/daily-meta (spec 014).
-// Dados: /api/v1/relatorio-cidade/dados.
+// Página Relatório por Cidade (specs 039, 042, 043).
 
 import { enhanceCitySelect } from "../citypicker";
-import { fmt1, formatarDataISO } from "../format";
-import { exportTableCSV, renderTable, type RowDef } from "../table";
-
-// Esta página NÃO importa de ../ui de propósito. O bundle é único (um só
-// entry em vite.config.ts, sem code splitting), então o ECharts já entra
-// no arquivo final pelas outras páginas — não importar de ui.ts aqui não
-// muda o que o navegador baixa. O motivo é local: esta página não tem
-// gráfico, e os helpers de chart de ui.ts seriam código morto neste
-// módulo. Os 3 helpers de DOM abaixo são cópias locais.
-function byId<T extends HTMLElement>(id: string): T | null {
-  return document.getElementById(id) as T | null;
-}
-
-function toggle(node: HTMLElement | null, visible: boolean): void {
-  if (node !== null) node.hidden = !visible;
-}
-
-function setText(id: string, text: string): void {
-  const node = byId(id);
-  if (node !== null) {
-    node.hidden = false;
-    node.textContent = text;
-  }
-}
+import { setPageMetaDate } from "../components/page-header";
+import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { downloadCSV, renderTable, type RowDef } from "../components/table";
+import { fmt1, formatarDataISO, slugifyCity } from "../format";
+import { createRequestController, isAbortError, readUrlParams, syncUrlParams } from "../url-state";
 
 interface DiaRow {
   date: string;
@@ -57,13 +30,11 @@ interface RelatorioResponse {
   dias: DiaRow[];
   subtotais: SubtotalRow[];
   total_geral: SubtotalRow | null;
+  fim_efetivo?: string | null;
+  periodo_limitado?: boolean;
 }
 
-const DOMINIO_PUBLICO = `${window.location.origin}/relatorio-cidade`;
-
-let CIDADES_VALIDAS = new Set<string>();
-let MIN_DATE = "";
-let MAX_DATE = "";
+const DEFAULT_CITIES = ["Florianópolis", "Joinville"];
 
 function subtrairDias(iso: string, dias: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -71,56 +42,9 @@ function subtrairDias(iso: string, dias: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function cidadesSelecionadas(select: HTMLSelectElement): string[] {
-  return [...select.selectedOptions].map((o) => o.value);
-}
-
-// ── Estado na URL ──────────────────────────────────────────────────────────
-function lerURL(): { cidades: string[]; inicio: string | null; fim: string | null } {
-  const qs = new URLSearchParams(window.location.search);
-  const cidadesRaw = qs.get("cidades");
-  const cidades = cidadesRaw
-    ? cidadesRaw.split(",").filter((c) => CIDADES_VALIDAS.has(c))
-    : [];
-  let inicio = qs.get("inicio");
-  let fim = qs.get("fim");
-  // Validação (mesma regra do Streamlit): min <= inicio <= fim <= max.
-  if (inicio !== null && fim !== null) {
-    const ok =
-      /^\d{4}-\d{2}-\d{2}$/.test(inicio) &&
-      /^\d{4}-\d{2}-\d{2}$/.test(fim) &&
-      MIN_DATE <= inicio &&
-      inicio <= fim &&
-      fim <= MAX_DATE;
-    if (!ok) {
-      inicio = null;
-      fim = null;
-    }
-  } else {
-    inicio = null;
-    fim = null;
-  }
-  return { cidades, inicio, fim };
-}
-
-function escreverURL(cidades: string[], inicio: string, fim: string): void {
-  const qs = new URLSearchParams();
-  if (cidades.length > 0) qs.set("cidades", cidades.join(","));
-  if (inicio !== "") qs.set("inicio", inicio);
-  if (fim !== "") qs.set("fim", fim);
-  const nova = qs.toString();
-  window.history.replaceState(null, "", nova === "" ? window.location.pathname : `?${nova}`);
-}
-
-// ── Tabela + compartilhamento ─────────────────────────────────────────────
-// Uma linha por dia do período, agrupadas por cidade; após os dias de cada
-// cidade, a linha de SUBTOTAL dela; no fim da tabela, SEMPRE (mesmo com uma
-// cidade só) a linha TOTAL GERAL. As linhas de fecho dobram a média na
-// célula de temperatura ("28.6 · méd 23.5") — a média não é coluna própria
-// (spec 021), já que não se aplica a um dia isolado.
 function foldMedia(valor: number | null, media: number | null): string {
   if (valor === null) return "—";
-  return `${fmt1(valor)} · méd ${fmt1(media)}`;
+  return `${fmt1(valor)} (méd. ${fmt1(media)})`;
 }
 
 function linhaFecho(rotulo: string, s: SubtotalRow, variant: "subtotal" | "total"): RowDef {
@@ -137,167 +61,278 @@ function linhaFecho(rotulo: string, s: SubtotalRow, variant: "subtotal" | "total
   };
 }
 
-function renderTabela(dados: RelatorioResponse): void {
-  const tabela = byId<HTMLTableElement>("tabela-relatorio");
-  if (tabela === null) return;
+export function initRelatorioCidade(): void {
+  const select = document.getElementById("filtro-cidades") as HTMLSelectElement | null;
+  const inicioInput = document.getElementById("filtro-inicio") as HTMLInputElement | null;
+  const fimInput = document.getElementById("filtro-fim") as HTMLInputElement | null;
+  const tabela = document.getElementById("tabela-relatorio") as HTMLTableElement | null;
+  const stateEl = document.getElementById("relatorio-state");
+  const avisoEl = document.getElementById("relatorio-aviso");
+  const captionEl = document.getElementById("relatorio-caption");
+  const acoesEl = document.getElementById("relatorio-acoes");
+  const csvBtn = document.getElementById("btn-exportar-csv") as HTMLButtonElement | null;
+  const shareBtn = document.getElementById("btn-compartilhar") as HTMLAnchorElement | null;
 
-  const subtotalPorCidade = new Map<string, SubtotalRow>();
-  for (const s of dados.subtotais) subtotalPorCidade.set(s.city_name, s);
+  if (!select || !inicioInput || !fimInput || !tabela || !stateEl) return;
 
-  // Ordem de aparição das cidades nas linhas diárias (backend já ordena
-  // por city_name, date).
-  const diasPorCidade = new Map<string, DiaRow[]>();
-  for (const d of dados.dias) {
-    const lista = diasPorCidade.get(d.city_name) ?? [];
-    lista.push(d);
-    diasPorCidade.set(d.city_name, lista);
+  const ctrl = createRequestController();
+  let cidadesValidas = new Set<string>();
+  let minDate = "";
+  let maxDate = "";
+  let lastDados: RelatorioResponse | null = null;
+  let picker: ReturnType<typeof enhanceCitySelect> | null = null;
+
+  function pickDefaults(allCities: string[]): string[] {
+    const found = DEFAULT_CITIES.filter((c) => cidadesValidas.has(c));
+    if (found.length > 0) return found;
+    return allCities.slice(0, 2);
   }
 
-  const rows: RowDef[] = [];
-  for (const [cidade, dias] of diasPorCidade) {
-    for (const d of dias) {
-      rows.push({
-        cells: [
+  function applyUrlToInputs(allCities: string[]): void {
+    const qs = readUrlParams();
+    const rawCities = qs.get("cidades");
+    const parsedCities = rawCities
+      ? rawCities.split(",").filter((c) => cidadesValidas.has(c))
+      : [];
+    const cities = parsedCities.length > 0 ? parsedCities : pickDefaults(allCities);
+
+    const defFim = maxDate;
+    const menos6 = maxDate !== "" ? subtrairDias(maxDate, 6) : "";
+    const defInicio = menos6 !== "" && minDate !== "" && menos6 < minDate ? minDate : menos6;
+
+    const uInicio = qs.get("inicio");
+    const uFim = qs.get("fim");
+    const validIso = (v: string | null): v is string => v !== null && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+    inicioInput!.value = validIso(uInicio) ? uInicio : defInicio;
+    fimInput!.value = validIso(uFim) ? uFim : defFim;
+    picker?.setValue(cities, true);
+  }
+
+  function buildCsvRows(dados: RelatorioResponse): (string | number | null)[][] {
+    const subMap = new Map(dados.subtotais.map((s) => [s.city_name, s]));
+    const byCity = new Map<string, DiaRow[]>();
+    for (const d of dados.dias) {
+      const list = byCity.get(d.city_name) ?? [];
+      list.push(d);
+      byCity.set(d.city_name, list);
+    }
+    const out: (string | number | null)[][] = [];
+    for (const [city, dias] of byCity) {
+      for (const d of dias) {
+        out.push([
           formatarDataISO(d.date),
-          cidade,
-          fmt1(d.temp_max_c),
-          fmt1(d.temp_min_c),
-          fmt1(d.precipitation_mm),
-          fmt1(d.wind_speed_max_kmh),
-        ],
+          city,
+          d.temp_max_c,
+          d.temp_min_c,
+          d.precipitation_mm,
+          d.wind_speed_max_kmh,
+        ]);
+      }
+      const sub = subMap.get(city);
+      if (sub) {
+        out.push([
+          "",
+          `Subtotal — ${city}`,
+          sub.temp_maxima,
+          sub.temp_minima,
+          sub.precip_acumulada,
+          sub.vento_maximo,
+        ]);
+      }
+    }
+    if (dados.total_geral) {
+      out.push([
+        "",
+        "Total Geral",
+        dados.total_geral.temp_maxima,
+        dados.total_geral.temp_minima,
+        dados.total_geral.precip_acumulada,
+        dados.total_geral.vento_maximo,
+      ]);
+    }
+    return out;
+  }
+
+  function renderDados(dados: RelatorioResponse, cidades: string[], inicio: string, fim: string): void {
+    lastDados = dados;
+    const fimEfetivo = dados.fim_efetivo ?? fim;
+
+    if (avisoEl) {
+      if (dados.periodo_limitado) {
+        avisoEl.hidden = false;
+        avisoEl.textContent =
+          `Período limitado ao dia fechado: exibindo dados de ${formatarDataISO(inicio)} a ${formatarDataISO(fimEfetivo)}.`;
+      } else {
+        avisoEl.hidden = true;
+        avisoEl.textContent = "";
+      }
+    }
+
+    if (captionEl) {
+      captionEl.hidden = false;
+      captionEl.textContent =
+        `Municípios: ${cidades.join(", ")} · Período efetivo: ${formatarDataISO(inicio)} a ${formatarDataISO(fimEfetivo)}`;
+    }
+
+    const subMap = new Map(dados.subtotais.map((s) => [s.city_name, s]));
+    const byCity = new Map<string, DiaRow[]>();
+    for (const d of dados.dias) {
+      const list = byCity.get(d.city_name) ?? [];
+      list.push(d);
+      byCity.set(d.city_name, list);
+    }
+
+    const rows: RowDef[] = [];
+    for (const [city, dias] of byCity) {
+      for (const d of dias) {
+        rows.push({
+          cells: [
+            formatarDataISO(d.date),
+            { text: city, href: `/cidades/${slugifyCity(city)}` },
+            fmt1(d.temp_max_c),
+            fmt1(d.temp_min_c),
+            fmt1(d.precipitation_mm),
+            fmt1(d.wind_speed_max_kmh),
+          ],
+        });
+      }
+      const sub = subMap.get(city);
+      if (sub) rows.push(linhaFecho(`Subtotal — ${city}`, sub, "subtotal"));
+    }
+
+    if (dados.total_geral) {
+      rows.push(linhaFecho("Total Geral", dados.total_geral, "total"));
+    }
+
+    clearState(stateEl!);
+    const ok = renderTable(tabela!, rows, {
+      onEmpty: () => {
+        renderEmptyState(stateEl!, "Sem dados para o período e os municípios selecionados.");
+      },
+    });
+
+    if (acoesEl) acoesEl.hidden = !ok;
+    if (ok && shareBtn) {
+      const qs = new URLSearchParams({ cidades: cidades.join(","), inicio, fim: fimEfetivo });
+      const shareUrl = `${window.location.origin}/relatorio-cidade?${qs.toString()}`;
+      const msg =
+        `Relatório de clima — ${cidades.join(", ")} ` +
+        `(${formatarDataISO(inicio)} a ${formatarDataISO(fimEfetivo)}): ${shareUrl}`;
+      shareBtn.href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    }
+  }
+
+  async function atualizar(pushHistory: boolean): Promise<void> {
+    const cidades = [...select!.selectedOptions].map((o) => o.value);
+    const inicio = inicioInput!.value;
+    const fim = fimInput!.value;
+
+    syncUrlParams(
+      {
+        cidades: cidades.length > 0 ? cidades.join(",") : null,
+        inicio: inicio || null,
+        fim: fim || null,
+      },
+      pushHistory ? "push" : "replace",
+    );
+
+    if (acoesEl) acoesEl.hidden = true;
+    if (avisoEl) avisoEl.hidden = true;
+    tabela!.hidden = true;
+
+    if (cidades.length === 0) {
+      if (captionEl) captionEl.hidden = true;
+      renderEmptyState(stateEl!, "Selecione ao menos um município para gerar o relatório.");
+      return;
+    }
+    if (inicio === "" || fim === "") {
+      if (captionEl) captionEl.hidden = true;
+      renderEmptyState(stateEl!, "Informe a data inicial e a data final.");
+      return;
+    }
+    if (inicio > fim) {
+      if (captionEl) captionEl.hidden = true;
+      renderEmptyState(stateEl!, "A data inicial precisa ser anterior ou igual à data final.");
+      return;
+    }
+
+    renderSkeleton(stateEl!, 6);
+    const signal = ctrl.nextSignal();
+    const params = new URLSearchParams({ inicio, fim });
+    for (const c of cidades) params.append("cidades", c);
+
+    try {
+      const resp = await fetch(`/api/v1/relatorio-cidade/dados?${params.toString()}`, { signal });
+      if (!resp.ok) {
+        renderErrorState(stateEl!, `Não foi possível carregar o relatório (HTTP ${resp.status}).`, () => {
+          void atualizar(false);
+        });
+        return;
+      }
+      const dados = (await resp.json()) as RelatorioResponse;
+      renderDados(dados, cidades, inicio, fim);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl!, "Falha de rede ao consultar o relatório por cidade.", () => {
+        void atualizar(false);
       });
     }
-    const sub = subtotalPorCidade.get(cidade);
-    if (sub !== undefined) rows.push(linhaFecho(`Subtotal — ${cidade}`, sub, "subtotal"));
   }
 
-  if (dados.total_geral !== null) {
-    rows.push(linhaFecho("Total Geral", dados.total_geral, "total"));
+  if (csvBtn) {
+    csvBtn.addEventListener("click", () => {
+      if (!lastDados) return;
+      downloadCSV(
+        ["Data", "Município", "Máxima (°C)", "Mínima (°C)", "Chuva (mm)", "Vento máx. (km/h)"],
+        buildCsvRows(lastDados),
+        "weather-analytics-relatorio-cidade.csv",
+      );
+    });
   }
-
-  const ok = renderTable(tabela, rows, {
-    onEmpty: () => setText("relatorio-msg", "Sem dados para o período selecionado."),
-  });
-  if (ok) toggle(byId("relatorio-msg"), false);
-}
-
-function atualizarCompartilhar(cidades: string[], inicio: string, fim: string): void {
-  const botao = byId<HTMLAnchorElement>("btn-compartilhar");
-  if (botao === null) return;
-  const params = new URLSearchParams({ cidades: cidades.join(","), inicio, fim });
-  const shareUrl = `${DOMINIO_PUBLICO}?${params.toString()}`;
-  const msg =
-    `Relatório de clima - ${cidades.join(", ")} - ` +
-    `Período: ${formatarDataISO(inicio)} a ${formatarDataISO(fim)}. ` +
-    `Veja o relatório completo: ${shareUrl}`;
-  botao.href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
-  botao.hidden = false;
-  const csvBtn = byId<HTMLButtonElement>("btn-exportar-csv");
-  if (csvBtn !== null) {
-    csvBtn.hidden = false;
-    csvBtn.onclick = () => {
-      const tabela = byId<HTMLTableElement>("tabela-relatorio");
-      if (tabela !== null) exportTableCSV(tabela, "weather-analytics-relatorio-cidade.csv");
-    };
-  }
-}
-
-// ── Orquestração ──────────────────────────────────────────────────────────
-async function atualizar(): Promise<void> {
-  const select = byId<HTMLSelectElement>("filtro-cidades");
-  const inicioInput = byId<HTMLInputElement>("filtro-inicio");
-  const fimInput = byId<HTMLInputElement>("filtro-fim");
-  if (select === null || inicioInput === null || fimInput === null) return;
-
-  const cidades = cidadesSelecionadas(select);
-  const inicio = inicioInput.value;
-  const fim = fimInput.value;
-  escreverURL(cidades, inicio, fim);
-
-  const botao = byId<HTMLAnchorElement>("btn-compartilhar");
-  if (botao !== null) botao.hidden = true;
-  toggle(byId("tabela-relatorio"), false);
-  toggle(byId("relatorio-caption"), false);
-
-  if (cidades.length === 0) {
-    setText("relatorio-msg", "Selecione ao menos uma cidade para gerar o relatório.");
-    return;
-  }
-  if (inicio === "" || fim === "") {
-    setText("relatorio-msg", "Selecione a data final do período.");
-    return;
-  }
-
-  setText(
-    "relatorio-caption",
-    `Cidades: ${cidades.join(", ")} | Período: ${formatarDataISO(inicio)} a ${formatarDataISO(fim)}`,
-  );
-
-  const params = new URLSearchParams({ inicio, fim });
-  for (const c of cidades) params.append("cidades", c);
-  const resposta = await fetch(`/api/v1/relatorio-cidade/dados?${params.toString()}`);
-  if (!resposta.ok) {
-    setText("relatorio-msg", `Erro ao carregar o relatório (HTTP ${resposta.status})`);
-    return;
-  }
-  const dados = (await resposta.json()) as RelatorioResponse;
-  renderTabela(dados);
-  if (dados.dias.length > 0) atualizarCompartilhar(cidades, inicio, fim);
-}
-
-export function initRelatorioCidade(): void {
-  const select = byId<HTMLSelectElement>("filtro-cidades");
-  const inicioInput = byId<HTMLInputElement>("filtro-inicio");
-  const fimInput = byId<HTMLInputElement>("filtro-fim");
-  if (select === null || inicioInput === null || fimInput === null) return;
 
   void (async () => {
-    const [cidadesResp, metaResp] = await Promise.all([
-      fetch("/api/v1/ref/cidades"),
-      fetch("/api/v1/ref/daily-meta"),
-    ]);
-    if (cidadesResp.ok) {
-      const cidades = (await cidadesResp.json()) as string[];
-      CIDADES_VALIDAS = new Set(cidades);
-      for (const c of cidades) {
+    renderSkeleton(stateEl, 5);
+    try {
+      const [cidadesResp, metaResp] = await Promise.all([
+        fetch("/api/v1/ref/cidades"),
+        fetch("/api/v1/ref/daily-meta"),
+      ]);
+      const allCities = cidadesResp.ok ? ((await cidadesResp.json()) as string[]) : [];
+      cidadesValidas = new Set(allCities);
+      for (const c of allCities) {
         const opt = document.createElement("option");
         opt.value = c;
         opt.textContent = c;
         select.appendChild(opt);
       }
-    }
-    // Combobox pesquisável múltiplo (spec 020) — depois de popular as
-    // options, antes de aplicar a seleção da URL.
-    const picker = enhanceCitySelect(select);
-    if (metaResp.ok) {
-      const meta = (await metaResp.json()) as { min_date: string | null; max_date: string | null };
-      if (meta.min_date !== null && meta.max_date !== null) {
-        MIN_DATE = meta.min_date;
-        MAX_DATE = meta.max_date;
-        for (const input of [inicioInput, fimInput]) {
-          input.min = MIN_DATE;
-          input.max = MAX_DATE;
+      picker = enhanceCitySelect(select);
+
+      if (metaResp.ok) {
+        const meta = (await metaResp.json()) as { min_date: string | null; max_date: string | null };
+        setPageMetaDate("rel-cidade-meta", meta.max_date);
+        if (meta.min_date && meta.max_date) {
+          minDate = meta.min_date;
+          maxDate = meta.max_date;
+          inicioInput.min = minDate;
+          fimInput.min = minDate;
         }
       }
+
+      applyUrlToInputs(allCities);
+      select.addEventListener("change", () => void atualizar(true));
+      inicioInput.addEventListener("change", () => void atualizar(true));
+      fimInput.addEventListener("change", () => void atualizar(true));
+      window.addEventListener("popstate", () => {
+        applyUrlToInputs(allCities);
+        void atualizar(false);
+      });
+
+      void atualizar(false);
+    } catch {
+      renderErrorState(stateEl, "Não foi possível inicializar os filtros do relatório.", () => {
+        window.location.reload();
+      });
     }
-
-    // Defaults + estado da URL.
-    const urlState = lerURL();
-    const defFim = MAX_DATE;
-    const menos30 = MAX_DATE !== "" ? subtrairDias(MAX_DATE, 30) : "";
-    const defInicio = menos30 !== "" && menos30 < MIN_DATE ? MIN_DATE : menos30;
-
-    inicioInput.value = urlState.inicio ?? defInicio;
-    fimInput.value = urlState.fim ?? defFim;
-    // `true` = silencioso: não dispara `change` (atualizar() é chamado
-    // explicitamente no fim). O Tom Select sincroniza `option.selected`,
-    // então `cidadesSelecionadas()` segue lendo `select.selectedOptions`.
-    picker.setValue(urlState.cidades, true);
-
-    select.addEventListener("change", () => void atualizar());
-    inicioInput.addEventListener("change", () => void atualizar());
-    fimInput.addEventListener("change", () => void atualizar());
-
-    void atualizar();
   })();
 }

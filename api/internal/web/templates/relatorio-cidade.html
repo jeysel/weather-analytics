@@ -1,44 +1,52 @@
-{{ define "title" }}Relatório do clima por cidade — Weather Analytics{{ end }}
 {{ define "content" }}
-<nav class="breadcrumb" aria-label="Trilha de navegação">
-  <a href="/">Início</a> <span aria-hidden="true">/</span> Relatório por Cidade
-</nav>
+<div class="page-main">
+  <section class="page-header">
+    <p class="meta-line" id="rel-cidade-meta">Relatório diário por município</p>
+    <h1>Relatório por cidade</h1>
+    <p class="lead">Série diária de temperatura, chuva e vento para um ou mais municípios, com subtotais e total geral.</p>
+  </section>
 
-<h1 class="heading-icon">{{ icon "file-text" 26 }}<span>Relatório do clima por cidade</span></h1>
+  <section class="section-block" aria-label="Filtros do relatório">
+    <form class="filter-bar" id="relatorio-filtros" autocomplete="off">
+      <div class="filter-field filter-field-wide">
+        <label for="filtro-cidades">Municípios</label>
+        <select id="filtro-cidades" name="cidades" multiple size="6"></select>
+      </div>
+      <div class="filter-field">
+        <label for="filtro-inicio">Início</label>
+        <input type="date" id="filtro-inicio" name="inicio" />
+      </div>
+      <div class="filter-field">
+        <label for="filtro-fim">Fim</label>
+        <input type="date" id="filtro-fim" name="fim" />
+      </div>
+    </form>
 
-<form class="filter-bar" id="relatorio-filtros" autocomplete="off">
-  <div class="filter-field">
-    <label for="filtro-cidades">Cidades</label>
-    <select id="filtro-cidades" name="cidades" multiple size="8"></select>
-  </div>
-  <div class="filter-field">
-    <label for="filtro-inicio">Período — início</label>
-    <input type="date" id="filtro-inicio" name="inicio" />
-  </div>
-  <div class="filter-field">
-    <label for="filtro-fim">Período — fim</label>
-    <input type="date" id="filtro-fim" name="fim" />
-  </div>
-</form>
+    <div id="relatorio-aviso" class="notice-banner" role="status" hidden></div>
+    <p id="relatorio-caption" class="section-note" hidden></p>
 
-<p id="relatorio-caption" class="page-caption" hidden></p>
-<p id="relatorio-msg">Selecione ao menos uma cidade para gerar o relatório.</p>
+    <div class="actions-row" id="relatorio-acoes" hidden>
+      <button type="button" class="btn-secondary" id="btn-exportar-csv">Exportar CSV</button>
+      <a class="btn-secondary" id="btn-compartilhar" href="#" target="_blank" rel="noopener noreferrer">Compartilhar no WhatsApp</a>
+    </div>
 
-<div class="data-table">
-  <table id="tabela-relatorio" hidden>
-    <thead>
-      <tr>
-        <th>Data</th>
-        <th>Cidade</th>
-        <th class="col-num">Temp. Máxima (°C)</th>
-        <th class="col-num">Temp. Mínima (°C)</th>
-        <th class="col-num">Precip. (mm)</th>
-        <th class="col-num">Vento Máx. (km/h)</th>
-      </tr>
-    </thead>
-    <tbody></tbody>
-  </table>
+    <div id="relatorio-state"></div>
+
+    <div class="data-table">
+      <table id="tabela-relatorio" hidden>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Município</th>
+            <th class="col-num">Máxima (°C)</th>
+            <th class="col-num">Mínima (°C)</th>
+            <th class="col-num">Chuva (mm)</th>
+            <th class="col-num">Vento máx. (km/h)</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
 </div>
-
-{{ template "share_button" . }}
 {{ end }}

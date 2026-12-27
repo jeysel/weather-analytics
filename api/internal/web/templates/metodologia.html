@@ -1,9 +1,193 @@
 {{ define "content" }}
 <div class="page-main">
   <section class="page-header">
-    <p class="meta-line">Transparência metodológica</p>
+    <p class="meta-line" id="metodologia-meta">Transparência metodológica</p>
     <h1>Metodologia</h1>
-    <p class="lead">Definições, fórmulas, limitações do modelo meteorológico, dia fechado e critérios de alerta.</p>
+    <p class="lead">Origem dos dados, regra do dia fechado, fórmulas das métricas, limiares de alerta e sazonalidade em Santa Catarina.</p>
+  </section>
+
+  <section class="section-block">
+    <h2>Fonte e natureza dos dados</h2>
+    <p class="prose">
+      Todos os indicadores deste painel usam séries meteorológicas da
+      <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>,
+      licenciadas sob
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.
+      Os valores representam estimativas de <strong>modelo meteorológico em grade</strong> para as coordenadas da sede dos
+      295 municípios de Santa Catarina — <strong>não são medições diretas de estações meteorológicas físicas</strong>.
+    </p>
+    <p class="prose">
+      Modelos em grade garantem cobertura homogênea para municípios sem estação oficial, mas podem suavizar extremos
+      muito localizados (como pancadas isoladas de chuva ou microclimas de vale e topo de serra).
+    </p>
+  </section>
+
+  <section class="section-block">
+    <h2>Dia fechado e fuso horário</h2>
+    <ul class="editorial-list">
+      <li><strong>Dia fechado:</strong> todas as páginas e relatórios consideram apenas datas estritamente anteriores à data de extração em horário de Brasília (<code>date &lt; DATE(_extracted_at, 'America/Sao_Paulo')</code>). O dia em andamento fica fora de recordes, alertas e médias para evitar que horas previstas entrem como observação concluída.</li>
+      <li><strong>Janela de N dias:</strong> um recorte de 7, 30 ou 90 dias inclui exatamente N dias fechados (<code>date &gt; DATE_SUB(dia_fechado, INTERVAL N DAY) AND date &lt;= dia_fechado</code>).</li>
+      <li><strong>Período limitado:</strong> se um relatório pedir data final posterior ao dia fechado, a API limita o recorte ao dia fechado e a interface informa explicitamente a data efetiva utilizada.</li>
+      <li><strong>Hora local:</strong> as séries horárias são consultadas e exibidas em horário de Brasília (<code>America/Sao_Paulo</code>), sem conversão adicional no navegador.</li>
+    </ul>
+  </section>
+
+  <section class="section-block">
+    <h2>Definição das métricas</h2>
+    <div class="data-table">
+      <table>
+        <thead>
+          <tr>
+            <th>Métrica</th>
+            <th>Definição e fórmula</th>
+            <th>Granularidade</th>
+            <th>Fonte e limitação</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Temperatura máxima, mínima e média</strong></td>
+            <td>Extremos diários (<code>temp_max_c</code>, <code>temp_min_c</code>) e média diária (<code>temp_mean_c</code>). Em períodos ou regiões, calcula-se a média aritmética das observações diárias em °C.</td>
+            <td>Município × dia; agregada por macrorregião ou estado.</td>
+            <td>Open-Meteo (modelo em grade). Reflete a sede municipal, podendo diferir de altitudes extremas no interior do município.</td>
+          </tr>
+          <tr>
+            <td><strong>Amplitude térmica</strong></td>
+            <td><code>temp_max_c - temp_min_c</code> por dia, em °C.</td>
+            <td>Município × dia.</td>
+            <td>Open-Meteo. Depende da precisão simultânea das estimativas de máxima e mínima.</td>
+          </tr>
+          <tr>
+            <td><strong>Desvio da média móvel de 30 dias</strong></td>
+            <td>Diferença entre a temperatura do dia e a média móvel dos 30 dias anteriores no mesmo município (<code>temp_anomaly_c</code>, em °C).</td>
+            <td>Município × dia; média por macrorregião.</td>
+            <td>Calculado no dbt sobre o histórico local. Não substitui uma normal climatológica de 30 anos.</td>
+          </tr>
+          <tr>
+            <td><strong>Chuva acumulada por município</strong></td>
+            <td>Soma diária de precipitação (<code>precipitation_mm</code>, em mm). Para estado ou macrorregião, usa-se a média do acumulado por município (<code>SUM(precipitation_mm) / municípios</code>) para que regiões com mais cidades não pareçam mais chuvosas apenas por contagem.</td>
+            <td>Município × período; média por município em macrorregião/estado.</td>
+            <td>Open-Meteo. Eventos convectivos muito localizados podem ser subestimados pela resolução da grade.</td>
+          </tr>
+          <tr>
+            <td><strong>Dia de chuva</strong></td>
+            <td>Dia em que <code>precipitation_mm &gt;= 1,0 mm</code>. Valores abaixo de 1,0 mm não contam como dia chuvoso.</td>
+            <td>Município × dia.</td>
+            <td>Limiar padrão aplicado uniformemente em todos os endpoints e relatórios.</td>
+          </tr>
+          <tr>
+            <td><strong>Vento máximo e índice UV</strong></td>
+            <td>Maior velocidade de vento (km/h) e maior índice UV estimado no dia (<code>wind_speed_max_kmh</code>, <code>uv_index_max</code>).</td>
+            <td>Município × dia.</td>
+            <td>Open-Meteo. Vento estimado a 10 m em terreno aberto; obstáculos urbanos reduzem ou canalizam rajadas.</td>
+          </tr>
+          <tr>
+            <td><strong>Comparação semanal da Home</strong></td>
+            <td>Compara os últimos 7 dias fechados com as mesmas datas de calendário em anos anteriores (tratando virada de ano e 29/02). Só entra ano com pelo menos 90% dos municípios-dia esperados, exigindo no mínimo 3 anos válidos e apenas municípios presentes em todos os anos comparados. A semana atual também exige ao menos 90% de completude para gerar manchete comparativa.</td>
+            <td>Estado, macrorregião e município (janela de 7 dias).</td>
+            <td>Manchetes comparativas só disparam quando todos os anos comparados são superados por ≥ 2 °C (temperatura) ou dobro/metade da chuva típica. Sempre indica "desde o primeiro ano comparado".</td>
+          </tr>
+          <tr>
+            <td><strong>Cobertura mensal e do histórico</strong></td>
+            <td>No consolidado mensal, <code>dias_com_dado / dias_no_periodo</code> (o mês corrente conta até o dia fechado). No rodapé, proporção de linhas diárias presentes sobre o esperado entre a primeira data e o dia fechado.</td>
+            <td>Município × mês e histórico completo do estado.</td>
+            <td>Meses sem dado não são exibidos como 0,0 mm de chuva; lacunas aparecem destacadas na coluna de cobertura.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section-block">
+    <h2>Critérios de alerta</h2>
+    <p class="prose">
+      Os alertas são gerados diariamente no modelo <code>mart_climate__alerts</code> e separados na interface entre
+      <strong>eventos extremos</strong> (limiares absolutos de risco) e <strong>desvios da média</strong> (variação abrupta
+      frente aos 30 dias anteriores).
+    </p>
+    <div class="data-table">
+      <table>
+        <thead>
+          <tr>
+            <th>Categoria</th>
+            <th>Tipo</th>
+            <th>Condição</th>
+            <th>Gravidade</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Evento extremo</td>
+            <td>Calor extremo</td>
+            <td>Temperatura máxima &gt; 40 °C</td>
+            <td>Alta (&gt; 40 °C) · Crítica (&gt; 45 °C)</td>
+          </tr>
+          <tr>
+            <td>Evento extremo</td>
+            <td>Chuva intensa</td>
+            <td>Precipitação diária &gt; 80 mm</td>
+            <td>Alta (&gt; 80 mm) · Crítica (&gt; 150 mm)</td>
+          </tr>
+          <tr>
+            <td>Evento extremo</td>
+            <td>Vento forte</td>
+            <td>Vento máximo &gt; 90 km/h</td>
+            <td>Alta (&gt; 90 km/h) · Crítica (&gt; 120 km/h)</td>
+          </tr>
+          <tr>
+            <td>Evento extremo</td>
+            <td>Geada</td>
+            <td>Temperatura mínima &lt; 0 °C</td>
+            <td>Média (&lt; 0 °C) · Alta (≤ −2 °C)</td>
+          </tr>
+          <tr>
+            <td>Evento extremo</td>
+            <td>UV extremo</td>
+            <td>Índice UV máximo ≥ 11 (escala OMS)</td>
+            <td>Média (≥ 11)</td>
+          </tr>
+          <tr>
+            <td>Desvio da média</td>
+            <td>Anomalia de calor</td>
+            <td>Desvio &gt; +5 °C acima da média móvel de 30 dias</td>
+            <td>Média (&gt; +5 °C) · Alta (≥ +8 °C)</td>
+          </tr>
+          <tr>
+            <td>Desvio da média</td>
+            <td>Anomalia de frio</td>
+            <td>Desvio &lt; −5 °C abaixo da média móvel de 30 dias</td>
+            <td>Média (&lt; −5 °C) · Alta (≤ −8 °C)</td>
+          </tr>
+          <tr>
+            <td>Desvio da média</td>
+            <td>Anomalia de chuva</td>
+            <td>Chuva &gt; 40 mm acima da média móvel de 30 dias</td>
+            <td>Baixa (&gt; 40 mm) · Média (≥ 60 mm)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section-block" aria-labelledby="sazonal-title">
+    <h2 id="sazonal-title">Sazonalidade em Santa Catarina</h2>
+    <p class="section-note" id="sazonal-periodo">Carregando período de referência da base...</p>
+    <div id="sazonal-state"></div>
+    <div class="data-table">
+      <table id="tabela-sazonal" hidden>
+        <thead>
+          <tr>
+            <th>Estação</th>
+            <th class="col-num">Máxima média (°C)</th>
+            <th class="col-num">Média (°C)</th>
+            <th class="col-num">Mínima média (°C)</th>
+            <th class="col-num">Amplitude média (°C)</th>
+            <th class="col-num">Chuva média/dia (mm)</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </section>
 </div>
 {{ end }}

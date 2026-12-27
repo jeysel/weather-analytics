@@ -103,7 +103,6 @@ func NewRendererWithBaseURL(staticFS fs.FS, publicBaseURL string) (*Renderer, er
 		t, err := template.New("layout.html").Funcs(funcMap).ParseFS(
 			embeddedTemplates,
 			"templates/layout.html",
-			"templates/_share_button.html",
 			"templates/"+name,
 		)
 		if err != nil {

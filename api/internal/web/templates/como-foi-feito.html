@@ -3,7 +3,153 @@
   <section class="page-header">
     <p class="meta-line">Engenharia e processo</p>
     <h1>Como foi feito</h1>
-    <p class="lead">Arquitetura, processo orientado por especificações, decisões registradas e limites conhecidos.</p>
+    <p class="lead">Do requisito à tela: arquitetura, papel humano e dos agentes, decisões registradas e limites conhecidos.</p>
+  </section>
+
+  <section class="section-block">
+    <h2>O problema</h2>
+    <p class="prose">
+      Acompanhar o histórico meteorológico dos 295 municípios de Santa Catarina exige coletar séries diárias e horárias de
+      forma recorrente, modelar indicadores consistentes em escala estadual e publicá-los em uma interface rápida, legível e
+      acessível sem depender de ferramentas proprietárias de BI.
+    </p>
+    <p class="prose">
+      O projeto foi desenhado para operar com custo mínimo em nuvem, código aberto e rastreabilidade completa: cada métrica,
+      correção e decisão de interface nasce em uma especificação pública antes de virar código.
+    </p>
+  </section>
+
+  <section class="section-block">
+    <h2>Papel da pessoa e dos agentes</h2>
+    <div class="editorial-grid-2">
+      <div>
+        <h3>Responsabilidade humana</h3>
+        <ul class="editorial-list">
+          <li>Definir o problema, os critérios de qualidade e as regras imutáveis em <code>docs/memory/constitution.md</code>.</li>
+          <li>Revisar especificações, aprovar decisões arquiteturais e conferir o comportamento visual e numérico em cada entrega.</li>
+          <li>Decidir prioridades, limites de escopo e quando promover uma imagem para produção.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Responsabilidade dos agentes</h3>
+        <ul class="editorial-list">
+          <li>Redigir especificações estruturadas em requisitos verificáveis (EARS) e vinculá-las aos testes correspondentes.</li>
+          <li>Implementar alterações em Go, SQL/dbt, HTML, CSS e TypeScript seguindo o padrão do repositório.</li>
+          <li>Executar suítes de testes, validar builds e manter documentação e contratos sincronizados.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-block">
+    <h2>Arquitetura</h2>
+    <p class="section-note">Fluxo diário de ponta a ponta, da coleta à entrega em uma única imagem de contêiner.</p>
+    <div class="arch-flow" role="region" aria-label="Diagrama de arquitetura do Weather Analytics">
+      <div class="arch-step">
+        <p class="arch-step-kicker">1. Origem</p>
+        <h3>Open-Meteo</h3>
+        <p>Séries diárias e horárias para as coordenadas dos 295 municípios de SC, sob licença CC BY 4.0.</p>
+      </div>
+      <div class="arch-arrow" aria-hidden="true">→</div>
+      <div class="arch-step">
+        <p class="arch-step-kicker">2. Ingestão</p>
+        <h3>Go (Cloud Run Jobs)</h3>
+        <p>Coleta diária idempotente, gravação em lote no BigQuery e controle de carga sem servidor permanente.</p>
+      </div>
+      <div class="arch-arrow" aria-hidden="true">→</div>
+      <div class="arch-step">
+        <p class="arch-step-kicker">3. Modelagem</p>
+        <h3>BigQuery + dbt</h3>
+        <p>Camadas <code>staging</code>, <code>intermediate</code> e <code>marts</code> particionados por mês e testados com dbt.</p>
+      </div>
+      <div class="arch-arrow" aria-hidden="true">→</div>
+      <div class="arch-step">
+        <p class="arch-step-kicker">4. API</p>
+        <h3>Go + Huma (OpenAPI 3.1)</h3>
+        <p>Endpoints tipados com <code>MaxBytesBilled</code>, cache em memória com TTL e recorte de dia fechado.</p>
+      </div>
+      <div class="arch-arrow" aria-hidden="true">→</div>
+      <div class="arch-step">
+        <p class="arch-step-kicker">5. Interface</p>
+        <h3>HTML + TypeScript + ECharts</h3>
+        <p>Templates embarcados no binário Go, código dividido por página e contêiner compatível com <code>--read-only</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-block">
+    <h2>Uma spec do requisito à tela</h2>
+    <p class="prose">
+      Exemplo real do ciclo completo: a <strong>Spec 028</strong> nasceu para reduzir o custo de leitura da tendência térmica
+      por macrorregião, trocando uma agregação diária sobre 295 municípios em tempo de consulta por um mart pré-agregado de
+      8 linhas por dia.
+    </p>
+    <ol class="trace-steps">
+      <li>
+        <strong>Requisito:</strong>
+        <a href="https://github.com/jeysel/weather-analytics/tree/main/docs/specs/028-mart-mesorregiao-dia" target="_blank" rel="noopener noreferrer">Spec 028 (mart por macrorregião e dia)</a>
+        define a granularidade, o particionamento mensal e a preservação do contrato da API.
+      </li>
+      <li>
+        <strong>Modelo dbt:</strong>
+        <code>mart_climate__mesoregion_daily</code> materializa as médias diárias por macrorregião com testes de chave e não-nulidade.
+      </li>
+      <li>
+        <strong>Endpoint Go:</strong>
+        <a href="/docs" target="_blank" rel="noopener noreferrer"><code>GET /api/v1/temperatura/tendencia-mesorregiao</code></a>
+        passa a consultar o novo mart mantendo a mesma estrutura JSON.
+      </li>
+      <li>
+        <strong>Tela pública:</strong>
+        O gráfico de tendência térmica por macrorregião na página <a href="/temperatura">Temperatura</a> consome o endpoint diretamente.
+      </li>
+    </ol>
+  </section>
+
+  <section class="section-block">
+    <h2>Qualidade e testes</h2>
+    <ul class="editorial-list">
+      <li><strong>Backend Go (<code>go test -v -race ./...</code>):</strong> testes unitários e de regressão para dia fechado, janela exata de N dias, hora local sem deslocamento, tradução de todos os tipos de alerta contra <code>mart_climate.yml</code>, cobertura mensal, regras da manchete da Home, slugs únicos dos 295 municípios e contrato OpenAPI.</li>
+      <li><strong>Frontend TypeScript (<code>node --test</code> e <code>tsc</code>):</strong> verificação estrita de tipos e testes unitários de formatação pt-BR, exportação CSV com BOM e sincronização de filtros na URL.</li>
+      <li><strong>Transformação dbt:</strong> testes de esquema (<code>not_null</code>, <code>unique</code>, <code>accepted_values</code>) nos marts diários, horários, sazonais e de alertas.</li>
+      <li><strong>Operação:</strong> contêiner multi-stage sem credenciais embutidas, executável com sistema de arquivos somente leitura (<code>--read-only</code>) e verificação de saúde em <code>/health</code>.</li>
+    </ul>
+  </section>
+
+  <section class="section-block">
+    <h2>Decisões registradas (ADRs)</h2>
+    <ul class="editorial-list">
+      <li>
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/001-hardening-ingestao-e-modelagem-dbt.md" target="_blank" rel="noopener noreferrer">ADR 001 — Hardening da ingestão e modelagem dbt</a>:
+        padronização das camadas no BigQuery, particionamento e limites de varredura.
+      </li>
+      <li>
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/002-consolidacao-dashboard-e-melhorias-dataviz.md" target="_blank" rel="noopener noreferrer">ADR 002 — Consolidação do dashboard e melhorias de visualização</a>:
+        reorganização de páginas, tabelas responsivas e clareza de unidades.
+      </li>
+      <li>
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/003-migracao-ingestao-e-api-para-go.md" target="_blank" rel="noopener noreferrer">ADR 003 — Migração da ingestão e da API para Go</a>:
+        redução de memória, tempo de subida e unificação de API + frontend em um binário.
+      </li>
+      <li>
+        <a href="https://github.com/jeysel/weather-analytics/blob/main/docs/adr/004-sistema-visual-editorial-e-troca-m3.md" target="_blank" rel="noopener noreferrer">ADR 004 — Sistema visual editorial e substituição do Material 3</a>:
+        adoção de paleta própria de alto contraste, tipografia Archivo variável local e componentes sem framework.
+      </li>
+    </ul>
+  </section>
+
+  <section class="section-block">
+    <h2>Limites conhecidos</h2>
+    <ul class="editorial-list">
+      <li><strong>Dados de modelo, não de estação:</strong> a Open-Meteo fornece valores estimados em grade meteorológica para a coordenada da sede de cada município; eventos muito localizados podem diferir de pluviômetros ou estações em campo.</li>
+      <li><strong>Lacunas no histórico:</strong> períodos sem coleta registrada aparecem contabilizados na taxa de cobertura do rodapé e nos relatórios mensais, e anos com menos de 90% dos municípios-dia ficam fora da comparação histórica da Home.</li>
+      <li><strong>Recorte diário fechado:</strong> a carga ocorre diariamente e o painel exibe apenas dias completos, evitando que previsões do dia em andamento distorçam recordes e alertas.</li>
+    </ul>
+    <p class="section-note">
+      Para definições, fórmulas e limiares de cada indicador, consulte a página <a href="/metodologia">Metodologia</a>.
+      O estudo de caso completo está publicado em
+      <a href="https://jeysel.dev/cases/weather-analytics" target="_blank" rel="noopener noreferrer">jeysel.dev/cases/weather-analytics</a>.
+    </p>
   </section>
 </div>
 {{ end }}

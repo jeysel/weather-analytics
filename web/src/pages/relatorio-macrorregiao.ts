@@ -1,14 +1,11 @@
-// Página Por Macrorregião (spec 022) — relatório puramente tabular.
-//
-// Uma linha por macrorregião (as 8 do seed) + total geral do estado:
-// nº de municípios, médias de temperatura, chuva média/acumulada e nº de
-// alertas na janela. Filtro único: período em dias. Deep link ?dias=N +
-// botão Compartilhar (spec 024).
+// Página Relatório por Macrorregião (specs 040, 042, 043).
 
-import { fmt1, formatarDataISO } from "../format";
-import { compartilharWhatsapp, esconderCompartilhar, escreverURL, lerURL } from "../share";
-import { renderTable, type RowDef } from "../table";
-import { byId, setText, toggle } from "../ui";
+import { setPageMetaDate } from "../components/page-header";
+import { mountPeriodControl } from "../components/period-control";
+import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { downloadCSV, renderTable, type RowDef } from "../components/table";
+import { fmt1, fmtInt, fmtN } from "../format";
+import { createRequestController, isAbortError, readUrlParams, syncUrlParams } from "../url-state";
 
 interface MacroRow {
   mesoregion: string;
@@ -17,75 +14,165 @@ interface MacroRow {
   temp_min_media: number | null;
   precip_media: number | null;
   precip_acumulada: number | null;
+  precip_acumulada_media: number | null;
   alertas: number;
 }
+
 interface MacroResponse {
   rows: MacroRow[];
   total_geral: MacroRow | null;
 }
 
-function celulas(nome: string, r: MacroRow): string[] {
-  return [
-    nome,
-    String(r.municipios),
-    fmt1(r.temp_max_media),
-    fmt1(r.temp_min_media),
-    fmt1(r.precip_media),
-    fmt1(r.precip_acumulada),
-    String(r.alertas),
-  ];
-}
+const VALID_PERIODS = [7, 30, 90];
 
-function clampDias(raw: string | null): number {
+function parseDias(raw: string | null): number {
   const n = Number.parseInt(raw ?? "", 10);
   if (Number.isNaN(n)) return 30;
   return Math.min(365, Math.max(7, n));
 }
 
-async function carregarCaption(): Promise<void> {
-  const resposta = await fetch("/api/v1/ref/daily-meta");
-  if (!resposta.ok) return;
-  const meta = (await resposta.json()) as { max_date: string | null };
-  if (meta.max_date !== null) {
-    setText("macro-caption", `Dados disponíveis até ${formatarDataISO(meta.max_date)}`);
-  }
-}
-
-async function atualizar(dias: number): Promise<void> {
-  const tabela = byId<HTMLTableElement>("tabela-macro");
-  if (tabela === null) return;
-  const params = new URLSearchParams({ dias: String(dias) });
-  escreverURL(params);
-  esconderCompartilhar();
-
-  const resposta = await fetch(`/api/v1/relatorio-macrorregiao/dados?dias=${dias}`);
-  if (!resposta.ok) {
-    setText("macro-msg", `Erro ao carregar o relatório (HTTP ${resposta.status})`);
-    toggle(tabela, false);
-    return;
-  }
-  const dados = (await resposta.json()) as MacroResponse;
-  const rows: RowDef[] = dados.rows.map((r) => ({ cells: celulas(r.mesoregion, r) }));
-  if (dados.total_geral !== null) {
-    rows.push({ cells: celulas("Total Geral", dados.total_geral), variant: "total" });
-  }
-  const ok = renderTable(tabela, rows, {
-    onEmpty: () => setText("macro-msg", "Sem dados para o período selecionado."),
-  });
-  if (ok) {
-    toggle(byId("macro-msg"), false);
-    compartilharWhatsapp(`Relatório por macrorregião — últimos ${dias} dias.`, params);
-  }
+function rowToCells(nome: string, r: MacroRow): string[] {
+  return [
+    nome,
+    fmtInt(r.municipios),
+    fmt1(r.temp_max_media),
+    fmt1(r.temp_min_media),
+    fmtN(r.precip_media, 2),
+    fmt1(r.precip_acumulada_media),
+    fmtInt(r.alertas),
+  ];
 }
 
 export function initRelatorioMacrorregiao(): void {
-  const diasInput = byId<HTMLInputElement>("filtro-dias");
-  if (diasInput === null) return;
-  void carregarCaption();
+  const periodHost = document.getElementById("macro-periodo");
+  const tabela = document.getElementById("tabela-macro") as HTMLTableElement | null;
+  const stateEl = document.getElementById("macro-state");
+  const captionEl = document.getElementById("macro-caption");
+  const acoesEl = document.getElementById("macro-acoes");
+  const csvBtn = document.getElementById("btn-exportar-csv") as HTMLButtonElement | null;
+  const shareBtn = document.getElementById("btn-compartilhar") as HTMLAnchorElement | null;
 
-  const dias = clampDias(lerURL().get("dias") ?? diasInput.value);
-  diasInput.value = String(dias);
+  if (!periodHost || !tabela || !stateEl) return;
 
-  diasInput.addEventListener("change", () => void atualizar(clampDias(diasInput.value)));
-  void atualizar(dias);
+  const ctrl = createRequestController();
+  let currentDias = parseDias(readUrlParams().get("dias"));
+  let lastDados: MacroResponse | null = null;
+
+  const periodCtrl = mountPeriodControl(periodHost, {
+    options: VALID_PERIODS,
+    initial: VALID_PERIODS.includes(currentDias) ? currentDias : 30,
+    onChange: (dias) => {
+      currentDias = dias;
+      void carregar(dias, true);
+    },
+  });
+
+  async function carregar(dias: number, pushHistory: boolean): Promise<void> {
+    syncUrlParams({ dias: String(dias) }, pushHistory ? "push" : "replace");
+    if (acoesEl) acoesEl.hidden = true;
+    tabela!.hidden = true;
+    renderSkeleton(stateEl!, 8);
+
+    const signal = ctrl.nextSignal();
+    try {
+      const resp = await fetch(`/api/v1/relatorio-macrorregiao/dados?dias=${dias}`, { signal });
+      if (!resp.ok) {
+        renderErrorState(stateEl!, `Não foi possível carregar o relatório (HTTP ${resp.status}).`, () => {
+          void carregar(dias, false);
+        });
+        return;
+      }
+      const dados = (await resp.json()) as MacroResponse;
+      lastDados = dados;
+
+      if (captionEl) {
+        captionEl.hidden = false;
+        captionEl.textContent = `Janela dos últimos ${dias} dias fechados · Chuva acumulada expressa como média por município.`;
+      }
+
+      const rows: RowDef[] = dados.rows.map((r) => ({ cells: rowToCells(r.mesoregion, r) }));
+      if (dados.total_geral) {
+        rows.push({ cells: rowToCells("Total Geral", dados.total_geral), variant: "total" });
+      }
+
+      clearState(stateEl!);
+      const ok = renderTable(tabela!, rows, {
+        onEmpty: () => {
+          renderEmptyState(stateEl!, "Sem dados disponíveis para o período selecionado.");
+        },
+      });
+
+      if (acoesEl) acoesEl.hidden = !ok;
+      if (ok && shareBtn) {
+        const shareUrl = `${window.location.origin}/relatorio-macrorregiao?dias=${dias}`;
+        const msg = `Panorama por macrorregião em Santa Catarina — últimos ${dias} dias: ${shareUrl}`;
+        shareBtn.href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      renderErrorState(stateEl!, "Falha de rede ao consultar o relatório por macrorregião.", () => {
+        void carregar(dias, false);
+      });
+    }
+  }
+
+  if (csvBtn) {
+    csvBtn.addEventListener("click", () => {
+      if (!lastDados) return;
+      const csvRows: (string | number | null)[][] = lastDados.rows.map((r) => [
+        r.mesoregion,
+        r.municipios,
+        r.temp_max_media,
+        r.temp_min_media,
+        r.precip_media,
+        r.precip_acumulada_media,
+        r.alertas,
+      ]);
+      if (lastDados.total_geral) {
+        const t = lastDados.total_geral;
+        csvRows.push([
+          "Total Geral",
+          t.municipios,
+          t.temp_max_media,
+          t.temp_min_media,
+          t.precip_media,
+          t.precip_acumulada_media,
+          t.alertas,
+        ]);
+      }
+      downloadCSV(
+        [
+          "Macrorregião",
+          "Municípios",
+          "Máxima média (°C)",
+          "Mínima média (°C)",
+          "Chuva diária média (mm)",
+          "Chuva acumulada média/município (mm)",
+          "Alertas",
+        ],
+        csvRows,
+        `weather-analytics-macrorregiao-${currentDias}d.csv`,
+      );
+    });
+  }
+
+  window.addEventListener("popstate", () => {
+    currentDias = parseDias(readUrlParams().get("dias"));
+    if (VALID_PERIODS.includes(currentDias)) periodCtrl.setValue(currentDias);
+    void carregar(currentDias, false);
+  });
+
+  void (async () => {
+    try {
+      const metaResp = await fetch("/api/v1/ref/daily-meta");
+      if (metaResp.ok) {
+        const meta = (await metaResp.json()) as { max_date: string | null };
+        setPageMetaDate("rel-macro-meta", meta.max_date);
+      }
+    } catch {
+      // mantém texto padrão
+    }
+  })();
+
+  void carregar(currentDias, false);
 }
