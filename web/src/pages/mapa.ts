@@ -112,7 +112,14 @@ export function initMapa(): void {
 
   const syncControlsUI = () => {
     for (const b of indBtns) b.setAttribute("aria-pressed", String(b.dataset.indicador === indicador));
-    for (const b of medBtns) b.setAttribute("aria-pressed", String(b.dataset.medida === medida));
+    for (const b of medBtns) {
+      b.setAttribute("aria-pressed", String(b.dataset.medida === medida));
+      if (b.dataset.medida === "pico") {
+        b.textContent = indicador === "chuva" ? "Maior em um dia" : "Pico";
+      } else if (b.dataset.medida === "periodo") {
+        b.textContent = indicador === "chuva" ? "Total" : "Média";
+      }
+    }
     const isSeca = indicador === "seca";
     if (medidaWrap) medidaWrap.hidden = isSeca;
     if (periodoWrap) periodoWrap.hidden = isSeca;
@@ -235,7 +242,7 @@ export function initMapa(): void {
       } else if (indicador === "seca") {
         fraseEl.innerHTML =
           `Maior sequência sem chuva: <strong>${fmtInt(top.value)}\u00A0dias</strong> em ` +
-          `<a href="/cidades/${top.slug}">${top.city_name}</a> (${top.extra}).`;
+          `<a href="/cidades/${top.slug}">${top.city_name}</a>. ${top.extra}.`;
       } else if (indicador === "chuva" && medida === "pico" && top.value === 0) {
         fraseEl.textContent = `Sem chuva registrada nos últimos ${days} dias fechados para o filtro selecionado.`;
       } else {
@@ -282,12 +289,15 @@ export function initMapa(): void {
     setH("mapa-col-extra", m.extraColTitle);
     setH("mapa-todos-col-valor", m.valColTitle);
     setH("mapa-todos-col-extra", m.extraColTitle);
-    setH(
-      "mapa-top10-titulo",
-      indicador === "frio"
-        ? "Os 10 municípios com menores valores"
-        : "Os 10 municípios com maiores valores",
-    );
+    const top10Titulo =
+      indicador === "seca"
+        ? "As 10 maiores sequências sem chuva"
+        : indicador === "calor"
+          ? (medida === "pico" ? "As 10 maiores temperaturas" : "As 10 maiores médias das máximas")
+          : indicador === "frio"
+            ? (medida === "pico" ? "As 10 menores temperaturas" : "As 10 menores médias das mínimas")
+            : (medida === "pico" ? "As 10 maiores chuvas em um dia" : "Os 10 maiores acumulados de chuva");
+    setH("mapa-top10-titulo", top10Titulo);
 
     const top10Tbl = document.getElementById("tabela-mapa-top10") as HTMLTableElement | null;
     if (top10Tbl) {
@@ -313,19 +323,18 @@ export function initMapa(): void {
     syncControlsUI();
     const signal = reqCtrl.nextSignal();
     renderSkeleton(stateEl, 2, false);
-    const mesoQS = meso !== "Todas" ? `&meso=${encodeURIComponent(meso)}` : "";
 
     try {
       const metaPromise = fetch("/api/v1/ref/daily-meta", { signal });
       const macroPromise = fetch(`/api/v1/relatorio-macrorregiao/dados?dias=${days}`, { signal });
 
       let rows: NormalizedRow[] = [];
+      let allRowsForMacro: NormalizedRow[] = [];
       if (indicador === "seca") {
         const res = await fetch("/api/v1/precipitacao/dias-sem-chuva", { signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as { rows: SecaRow[] };
-        const filtered = meso === "Todas" ? data.rows : data.rows.filter((r) => r.mesoregion === meso);
-        rows = filtered.map((r) => ({
+        const mapSeca = (r: SecaRow): NormalizedRow => ({
           city_name: r.city_name,
           slug: r.slug,
           mesoregion: r.mesoregion ?? "—",
@@ -333,14 +342,16 @@ export function initMapa(): void {
           extra: r.minimo
             ? `ao menos ${fmtInt(r.dias)} dias (lacuna na série)`
             : r.ultima_chuva_data
-              ? `${formatarDataISO(r.ultima_chuva_data)} (${fmt1(r.ultima_chuva_mm)}\u00A0mm)`
-              : "sem chuva na série",
-        }));
+              ? `Última chuva em ${formatarDataISO(r.ultima_chuva_data)}, com ${fmt1(r.ultima_chuva_mm)}\u00A0mm`
+              : "Sem chuva ≥ 1 mm na série",
+        });
+        allRowsForMacro = data.rows.map(mapSeca);
+        rows = meso === "Todas" ? allRowsForMacro : allRowsForMacro.filter((r) => r.mesoregion === meso);
       } else if (medida === "pico") {
-        const res = await fetch(`/api/v1/extremos/municipios?days=${days}${mesoQS}`, { signal });
+        const res = await fetch(`/api/v1/extremos/municipios?days=${days}`, { signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as { rows: ExtremoMunRow[] };
-        rows = data.rows.map((r) => {
+        const mapExt = (r: ExtremoMunRow): NormalizedRow => {
           if (indicador === "frio") {
             return { city_name: r.city_name, slug: r.slug, mesoregion: r.mesoregion ?? "—", value: r.temp_min, extra: formatarDataISO(r.temp_min_data) };
           }
@@ -354,19 +365,22 @@ export function initMapa(): void {
             };
           }
           return { city_name: r.city_name, slug: r.slug, mesoregion: r.mesoregion ?? "—", value: r.temp_max, extra: formatarDataISO(r.temp_max_data) };
-        });
+        };
+        allRowsForMacro = data.rows.map(mapExt);
+        rows = meso === "Todas" ? allRowsForMacro : allRowsForMacro.filter((r) => r.mesoregion === meso);
       } else {
         const res = await fetch(`/api/v1/temperatura/mapa?days=${days}`, { signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as { rows: MapaAggRow[] };
-        const filtered = meso === "Todas" ? data.rows : data.rows.filter((r) => r.mesoregion === meso);
-        rows = filtered.map((r) => ({
+        const mapAgg = (r: MapaAggRow): NormalizedRow => ({
           city_name: r.city_name,
           slug: slugifyCity(r.city_name),
           mesoregion: r.mesoregion ?? "—",
           value: indicador === "frio" ? r.temp_min : indicador === "chuva" ? r.precip_total : r.temp_max,
           extra: `Últimos ${days} dias`,
-        }));
+        });
+        allRowsForMacro = data.rows.map(mapAgg);
+        rows = meso === "Todas" ? allRowsForMacro : allRowsForMacro.filter((r) => r.mesoregion === meso);
       }
 
       clearState(stateEl);
@@ -381,36 +395,107 @@ export function initMapa(): void {
       }
       renderData(rows);
 
-      const macroRes = await macroPromise;
-      if (macroRes.ok) {
-        const mData = (await macroRes.json()) as { rows: MacroRow[]; total_geral: MacroRow | null };
-        const macroTbl = document.getElementById("tabela-mapa-macros") as HTMLTableElement | null;
-        if (macroTbl) {
-          const mRows: RowDef[] = mData.rows.map((r) => ({
+      // Tabela por macrorregião acompanhando o indicador e a medida escolhidos (item 6)
+      const macroTbl = document.getElementById("tabela-mapa-macros") as HTMLTableElement | null;
+      const macroHead = document.getElementById("tabela-mapa-macros-head");
+      const macroSub = document.getElementById("mapa-macros-sub");
+      const mSel = metaForSelection();
+
+      if (macroTbl && macroHead) {
+        if (indicador === "seca" || medida === "pico") {
+          const extraLabel = indicador === "seca" ? "Última chuva" : "Data";
+          macroHead.innerHTML =
+            `<tr><th>Macrorregião</th><th class="col-num">Municípios</th>` +
+            `<th class="col-num">${mSel.valColTitle}</th><th>Município</th><th>${extraLabel}</th></tr>`;
+          if (macroSub) {
+            macroSub.textContent = indicador === "seca"
+              ? "Maior sequência sem chuva registrada em cada macrorregião."
+              : `Extremo registrado em cada macrorregião nos últimos ${days} dias fechados.`;
+          }
+          const byMacro = new Map<string, { count: number; best: NormalizedRow | null }>();
+          for (const r of allRowsForMacro) {
+            const cur = byMacro.get(r.mesoregion) ?? { count: 0, best: null };
+            cur.count++;
+            if (r.value !== null) {
+              if (
+                cur.best === null ||
+                cur.best.value === null ||
+                (mSel.ascending ? r.value < cur.best.value : r.value > cur.best.value)
+              ) {
+                cur.best = r;
+              }
+            }
+            byMacro.set(r.mesoregion, cur);
+          }
+          const entries = [...byMacro.entries()].sort((a, b) => {
+            const va = a[1].best?.value ?? (mSel.ascending ? 999999 : -999999);
+            const vb = b[1].best?.value ?? (mSel.ascending ? 999999 : -999999);
+            return mSel.ascending ? va - vb : vb - va;
+          });
+          const mRows: RowDef[] = entries.map(([name, info]) => ({
             cells: [
-              r.mesoregion,
-              fmtInt(r.municipios),
-              fmt1(r.temp_max_media),
-              fmt1(r.temp_min_media),
-              fmt1(r.precip_acumulada_media),
-              fmtInt(r.alertas),
+              name,
+              fmtInt(info.count),
+              info.best ? formatRowVal(info.best.value, mSel) : "—",
+              info.best ? { text: info.best.city_name, href: `/cidades/${info.best.slug}` } : "—",
+              info.best ? info.best.extra : "—",
             ],
           }));
-          if (mData.total_geral) {
-            const t = mData.total_geral;
+          const bestState = [...allRowsForMacro]
+            .filter((r) => r.value !== null)
+            .sort((a, b) => (mSel.ascending ? a.value! - b.value! : b.value! - a.value!))[0];
+          if (bestState) {
             mRows.push({
               variant: "total",
               cells: [
-                "Total Geral",
-                fmtInt(t.municipios),
-                fmt1(t.temp_max_media),
-                fmt1(t.temp_min_media),
-                fmt1(t.precip_acumulada_media),
-                fmtInt(t.alertas),
+                "Estado (SC)",
+                fmtInt(allRowsForMacro.length),
+                formatRowVal(bestState.value, mSel),
+                { text: bestState.city_name, href: `/cidades/${bestState.slug}` },
+                bestState.extra,
               ],
             });
           }
           renderTable(macroTbl, mRows);
+        } else {
+          const macroRes = await macroPromise;
+          if (macroRes.ok) {
+            const mData = (await macroRes.json()) as { rows: MacroRow[]; total_geral: MacroRow | null };
+            const colTitle = indicador === "frio"
+              ? "Média das mínimas (°C)"
+              : indicador === "chuva"
+                ? "Chuva acumulada média/município (mm)"
+                : "Média das máximas (°C)";
+            const valOf = (r: MacroRow) =>
+              indicador === "frio"
+                ? r.temp_min_media
+                : indicador === "chuva"
+                  ? r.precip_acumulada_media
+                  : r.temp_max_media;
+            macroHead.innerHTML =
+              `<tr><th>Macrorregião</th><th class="col-num">Municípios</th><th class="col-num">${colTitle}</th></tr>`;
+            if (macroSub) {
+              macroSub.textContent = indicador === "chuva"
+                ? `Média do acumulado por município em cada macrorregião nos últimos ${days} dias fechados.`
+                : `Média das temperaturas por macrorregião nos últimos ${days} dias fechados.`;
+            }
+            const sortedMacros = [...mData.rows].sort((a, b) => {
+              const va = valOf(a) ?? (mSel.ascending ? 999999 : -999999);
+              const vb = valOf(b) ?? (mSel.ascending ? 999999 : -999999);
+              return mSel.ascending ? va - vb : vb - va;
+            });
+            const mRows: RowDef[] = sortedMacros.map((r) => ({
+              cells: [r.mesoregion, fmtInt(r.municipios), formatRowVal(valOf(r), mSel)],
+            }));
+            if (mData.total_geral) {
+              const t = mData.total_geral;
+              mRows.push({
+                variant: "total",
+                cells: ["Estado (SC)", fmtInt(t.municipios), formatRowVal(valOf(t), mSel)],
+              });
+            }
+            renderTable(macroTbl, mRows);
+          }
         }
       }
     } catch (err) {

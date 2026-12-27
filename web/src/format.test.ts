@@ -14,12 +14,15 @@ import {
   slugifyCity,
 } from "./format.ts";
 
-test("fmt1 e fmtN usam vírgula decimal e ponto de milhar em pt-BR", () => {
+test("fmt1 e fmtN usam vírgula decimal, ponto de milhar e sinal de menos tipográfico em pt-BR", () => {
   assert.equal(fmt1(32.5), "32,5");
+  assert.equal(fmt1(-2.4), "−2,4");
   assert.equal(fmt1(1234.56), "1.234,6");
   assert.equal(fmt1(null), "—");
   assert.equal(fmtN(14.123, 2), "14,12");
+  assert.equal(fmtN(-12.34, 2), "−12,34");
   assert.equal(fmtInt(12345), "12.345");
+  assert.equal(fmtInt(-5), "−5");
 });
 
 test("fmtSigned e fmtPctDelta formatam sinais em pt-BR", () => {

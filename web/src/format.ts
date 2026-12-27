@@ -14,22 +14,26 @@ function decimalFormatter(decimals: number): Intl.NumberFormat {
 const fmt1Cache = decimalFormatter(1);
 const fmt2Cache = decimalFormatter(2);
 
+function toTypographicMinus(s: string): string {
+  return s.replace(/^-/, "−");
+}
+
 export function fmt1(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return fmt1Cache.format(value);
+  return toTypographicMinus(fmt1Cache.format(value));
 }
 
 export function fmtN(value: number | null | undefined, decimals: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  if (decimals === 0) return intFormatter.format(value);
-  if (decimals === 1) return fmt1Cache.format(value);
-  if (decimals === 2) return fmt2Cache.format(value);
-  return decimalFormatter(decimals).format(value);
+  if (decimals === 0) return toTypographicMinus(intFormatter.format(value));
+  if (decimals === 1) return toTypographicMinus(fmt1Cache.format(value));
+  if (decimals === 2) return toTypographicMinus(fmt2Cache.format(value));
+  return toTypographicMinus(decimalFormatter(decimals).format(value));
 }
 
 export function fmtInt(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return intFormatter.format(Math.round(value));
+  return toTypographicMinus(intFormatter.format(Math.round(value)));
 }
 
 export function fmtSigned(value: number | null | undefined, decimals = 1): string {

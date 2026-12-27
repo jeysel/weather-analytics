@@ -253,7 +253,7 @@ export function initHome(): void {
           : "Sem histórico suficiente para comparação",
         peak: pCalor && pCalor.valor !== null
           ? {
-              heading: "Pico da semana",
+              heading: "Maior da semana",
               primary: {
                 value: `${fmt1(pCalor.valor)}\u00A0°C`,
                 cityName: pCalor.municipio,
@@ -273,7 +273,7 @@ export function initHome(): void {
           : "Sem histórico suficiente para comparação",
         peak: pFrio && pFrio.valor !== null
           ? {
-              heading: "Pico da semana",
+              heading: "Menor da semana",
               primary: {
                 value: `${fmt1(pFrio.valor)}\u00A0°C`,
                 cityName: pFrio.municipio,
@@ -295,7 +295,7 @@ export function initHome(): void {
           : "Sem histórico suficiente para comparação",
         peak: pChuvaAcum && pChuvaAcum.valor !== null
           ? {
-              heading: "Pico da semana",
+              heading: "Maior da semana",
               primary: {
                 prefix: "Acumulado",
                 value: `${fmt1(pChuvaAcum.valor)}\u00A0mm`,

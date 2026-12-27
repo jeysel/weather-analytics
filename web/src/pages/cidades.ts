@@ -36,8 +36,11 @@ interface HomeResumoLite {
     diferenca_temp_max: number | null;
     temp_max_ultimo_dia: number | null;
     precip_semana: number | null;
+    precip_semana_tipica?: number | null;
     temp_max_abs?: number | null;
     temp_max_abs_data?: string | null;
+    temp_min_abs?: number | null;
+    temp_min_abs_data?: string | null;
   }[];
 }
 
@@ -320,19 +323,50 @@ function initDetail(cityName: string): void {
     if (tbl) {
       const rows: RowDef[] = [...meses].reverse().map((m) => {
         const semDado = m.dias_com_dado <= 0;
-        const covTxt = `${fmtInt(m.dias_com_dado)} de ${fmtInt(m.dias_no_periodo)} dias`;
+        const covShort = `${fmtInt(m.dias_com_dado)} de ${fmtInt(m.dias_no_periodo)} dias`;
+        const chuvaTipSub = m.completo
+          ? (m.precip_tipico !== null ? `Típico: ${fmt1(m.precip_tipico)}\u00A0mm` : "Sem histórico")
+          : "Sem comparação";
         return {
           cells: [
             formatarMesISO(m.year_month),
-            semDado ? "Sem dado" : fmt1(m.temp_max_media),
-            semDado ? "Sem dado" : fmt1(m.temp_min_media),
-            semDado ? "—" : fmtExtremoCell(m.temp_max_abs, m.temp_max_abs_data, "°C"),
-            semDado ? "—" : fmtExtremoCell(m.temp_min_abs, m.temp_min_abs_data, "°C"),
-            semDado ? "Sem dado" : fmt1(m.precip_acumulada),
-            m.completo && m.precip_tipico !== null ? fmt1(m.precip_tipico) : "—",
-            semDado ? "—" : fmtExtremoCell(m.precip_max_dia, m.precip_max_dia_data, "mm", true),
-            semDado ? "—" : fmtInt(m.dias_chuva),
-            m.completo ? covTxt : { text: `${covTxt} (incompleto)`, className: "coverage-warn" },
+            semDado ? "Sem dado" : `${fmt1(m.temp_max_media)} / ${fmt1(m.temp_min_media)}`,
+            semDado || m.temp_max_abs === null
+              ? "—"
+              : {
+                  text: `${fmt1(m.temp_max_abs)}\u00A0°C`,
+                  subtext: m.temp_max_abs_data ? formatarDiaMesISO(m.temp_max_abs_data) : undefined,
+                },
+            semDado || m.temp_min_abs === null
+              ? "—"
+              : {
+                  text: `${fmt1(m.temp_min_abs)}\u00A0°C`,
+                  subtext: m.temp_min_abs_data ? formatarDiaMesISO(m.temp_min_abs_data) : undefined,
+                },
+            semDado
+              ? "Sem dado"
+              : {
+                  text: `${fmt1(m.precip_acumulada)}\u00A0mm`,
+                  subtext: chuvaTipSub,
+                },
+            semDado || m.precip_max_dia === null
+              ? "—"
+              : m.precip_max_dia === 0
+                ? "Sem chuva"
+                : {
+                    text: `${fmt1(m.precip_max_dia)}\u00A0mm`,
+                    subtext: m.precip_max_dia_data ? formatarDiaMesISO(m.precip_max_dia_data) : undefined,
+                  },
+            m.completo
+              ? {
+                  text: `${fmtInt(m.dias_chuva)}\u00A0dias de chuva`,
+                  subtext: covShort,
+                }
+              : {
+                  text: covShort,
+                  subtext: `Incompleto · ${fmtInt(m.dias_chuva)}\u00A0dias de chuva`,
+                  className: "coverage-warn",
+                },
           ],
         };
       });
@@ -375,6 +409,10 @@ function initDetail(cityName: string): void {
         ? `${home.anos_comparados[0]} a ${home.anos_comparados[home.anos_comparados.length - 1]}`
         : "";
       if (m) {
+        const precipTip = m.precip_semana_tipica ?? null;
+        const precipPct = precipTip !== null && precipTip > 0 && m.precip_semana !== null
+          ? ((m.precip_semana - precipTip) / precipTip) * 100
+          : null;
         renderMetricStrip(semanaHost, [
           {
             label: "Média das máximas da semana",
@@ -391,8 +429,18 @@ function initDetail(cityName: string): void {
             subtext: m.temp_max_abs_data ? `Em ${formatarDataISO(m.temp_max_abs_data)}` : undefined,
           },
           {
+            label: "Menor temperatura da semana",
+            value: `${fmt1(m.temp_min_abs ?? null)}\u00A0°C`,
+            subtext: m.temp_min_abs_data ? `Em ${formatarDataISO(m.temp_min_abs_data)}` : undefined,
+          },
+          {
             label: "Chuva acumulada na semana",
             value: `${fmt1(m.precip_semana)}\u00A0mm`,
+            delta: precipPct !== null ? fmtPctDelta(precipPct) : undefined,
+            deltaTone: "rain",
+            subtext: precipTip !== null && anosTxt
+              ? `Típico: ${fmt1(precipTip)}\u00A0mm (${anosTxt})`
+              : "Sem histórico para comparar",
           },
         ]);
       } else {
@@ -570,7 +618,7 @@ function initDetail(cityName: string): void {
             return `<strong>${formatarDataISO(r.date)}</strong><br/>Máxima: ${fmt1(r.temp_max_c)}\u00A0°C<br/>Mínima: ${fmt1(r.temp_min_c)}\u00A0°C`;
           },
         },
-        legend: { top: 0 },
+        legend: { top: 0, data: ["Máxima", "Mínima"] },
         grid: { left: 48, right: 20, top: 34, bottom: 32 },
         xAxis: { type: "category", data: datas, boundaryGap: false },
         yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${fmt1(v).replace(",0", "")}\u00A0°C` } },

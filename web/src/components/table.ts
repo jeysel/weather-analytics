@@ -2,6 +2,7 @@
 
 export interface RowCell {
   text: string;
+  subtext?: string;
   href?: string;
   className?: string;
 }
@@ -66,6 +67,13 @@ export function renderTable(
         td.appendChild(span);
       } else {
         td.textContent = txt;
+      }
+
+      if (cell !== null && typeof cell !== "string" && cell.subtext) {
+        const sub = document.createElement("span");
+        sub.className = "cell-sub";
+        sub.textContent = cell.subtext;
+        td.appendChild(sub);
       }
 
       if (empty) td.dataset.empty = "";

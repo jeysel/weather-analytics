@@ -20,7 +20,7 @@
       <label>Medida</label>
       <div class="period-group" role="group" aria-label="Medida do indicador" id="mapa-medida-group">
         <button type="button" class="period-btn" data-medida="pico" aria-pressed="true">Pico</button>
-        <button type="button" class="period-btn" data-medida="periodo" aria-pressed="false">Período</button>
+        <button type="button" class="period-btn" data-medida="periodo" aria-pressed="false">Média</button>
       </div>
     </div>
     <div class="filter-field" id="mapa-periodo-wrap">
@@ -55,7 +55,7 @@
       </div>
     </div>
     <div class="table-wrap">
-      <table class="data-table" id="tabela-mapa-top10">
+      <table class="data-table data-table--compact-mobile" id="tabela-mapa-top10">
         <thead>
           <tr>
             <th>Município</th>
@@ -79,7 +79,7 @@
         </div>
       </div>
       <div class="table-wrap">
-        <table class="data-table" id="tabela-mapa-todos">
+        <table class="data-table data-table--compact-mobile" id="tabela-mapa-todos">
           <thead>
             <tr>
               <th>Município</th>
@@ -97,20 +97,19 @@
   <section class="section section--divided" id="macrorregioes">
     <div class="section__head">
       <div>
-        <h2>Panorama por macrorregião</h2>
-        <p class="caption">As 8 macrorregiões de Santa Catarina no período selecionado. Chuva expressa como média por município.</p>
+        <h2 id="mapa-macros-titulo">Panorama por macrorregião</h2>
+        <p class="caption" id="mapa-macros-sub">As 8 macrorregiões de Santa Catarina conforme o indicador e a medida escolhidos.</p>
       </div>
     </div>
     <div class="table-wrap">
       <table class="data-table" id="tabela-mapa-macros">
-        <thead>
+        <thead id="tabela-mapa-macros-head">
           <tr>
             <th>Macrorregião</th>
             <th class="col-num">Municípios</th>
-            <th class="col-num">Média das máximas (°C)</th>
-            <th class="col-num">Média das mínimas (°C)</th>
-            <th class="col-num">Chuva acumulada média/município (mm)</th>
-            <th class="col-num">Alertas</th>
+            <th class="col-num">Maior temperatura (°C)</th>
+            <th>Município</th>
+            <th>Data</th>
           </tr>
         </thead>
         <tbody></tbody>
