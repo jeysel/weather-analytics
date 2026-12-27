@@ -1,43 +1,47 @@
-// Entrypoint do frontend (Vite + TypeScript).
-// Dispatch por página: `document.body.dataset.page` (definido em layout.html
-// a partir de Pages em api/internal/web/pages.go) seleciona o módulo de render.
+// Entrypoint do frontend (Vite + TypeScript, code splitting para 5 páginas de dados — specs 042, 044).
 
-import "tom-select/dist/css/tom-select.css";
-import "./m3-tokens.css";
+import "@fontsource-variable/archivo/wdth.css";
+import "./tokens.css";
 import "./style.css";
 
-import { initNavSubmenu, initNavbarToggle } from "./nav";
-import { initAlertas } from "./pages/alertas";
-import { initCidades } from "./pages/cidades";
-import { initComparativo } from "./pages/comparativo";
-import { initHome } from "./pages/home";
-import { initHorario } from "./pages/horario";
-import { initPrecipitacao } from "./pages/precipitacao";
-import { initRelatorioCidade } from "./pages/relatorio-cidade";
-import { initRelatorioMacrorregiao } from "./pages/relatorio-macrorregiao";
-import { initRelatorioMensal } from "./pages/relatorio-mensal";
-import { initTemperatura } from "./pages/temperatura";
+import { initFooterHealth } from "./footer";
+import { initNavbarToggle } from "./nav";
 import { initThemeToggle } from "./theme";
-
-const page = document.body.dataset.page;
-
-const DISPATCH: Record<string, () => void> = {
-  home: initHome,
-  temperatura: initTemperatura,
-  precipitacao: initPrecipitacao,
-  alertas: initAlertas,
-  horario: initHorario,
-  cidades: initCidades,
-  comparativo: initComparativo,
-  "relatorio-cidade": initRelatorioCidade,
-  "relatorio-mensal": initRelatorioMensal,
-  "relatorio-macrorregiao": initRelatorioMacrorregiao,
-};
+import { slugifyCity } from "./format";
 
 initThemeToggle();
 initNavbarToggle();
-initNavSubmenu();
+initFooterHealth();
 
-if (page !== undefined && page in DISPATCH) {
-  DISPATCH[page]();
+const page = document.body.dataset.page;
+
+if (page === "404") {
+  const input = document.getElementById("busca-404") as HTMLInputElement | null;
+  if (input !== null) {
+    const go = () => {
+      const slug = slugifyCity(input.value);
+      if (slug !== "") window.location.href = `/cidades/${slug}`;
+    };
+    input.addEventListener("change", go);
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        go();
+      }
+    });
+  }
+}
+
+const LOADERS: Record<string, () => Promise<void>> = {
+  home: () => import("./pages/home").then((m) => m.initHome()),
+  mapa: () => import("./pages/mapa").then((m) => m.initMapa()),
+  cidades: () => import("./pages/cidades").then((m) => m.initCidades()),
+  "cidade-detalhe": () => import("./pages/cidades").then((m) => m.initCidades()),
+  comparativo: () => import("./pages/comparativo").then((m) => m.initComparativo()),
+  alertas: () => import("./pages/alertas").then((m) => m.initAlertas()),
+  metodologia: () => import("./pages/metodologia").then((m) => m.initMetodologia()),
+};
+
+if (page !== undefined && page in LOADERS) {
+  void LOADERS[page]();
 }

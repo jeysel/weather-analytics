@@ -5,6 +5,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -14,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/jeysel/weather-analytics/api/internal/config"
 )
 
 //go:embed templates/*.html
@@ -35,55 +38,92 @@ func DefaultStaticFS(staticDir string) (fs.FS, error) {
 	return sub, nil
 }
 
-// Renderer encapsula os templates pré-compilados, assets do Vite e o menu central.
+// Renderer encapsula os templates pré-compilados, assets do Vite, slugs dos
+// 295 municípios e o menu central.
 type Renderer struct {
-	templates map[string]*template.Template
-	assets    Assets
-	menu      []MenuItem
-	staticFS  fs.FS
+	templates     map[string]*template.Template
+	assets        Assets
+	menu          []MenuItem
+	staticFS      fs.FS
+	publicBaseURL string
+	cities        []CitySlug
+	citiesBySlug  map[string]CitySlug
 }
 
 type templateData struct {
-	Page    string
-	MainJS  string
-	MainCSS []string
-	Menu    []MenuItem
+	Page        string
+	Title       string
+	Description string
+	Canonical   string
+	OGImage     string
+	MainJS      string
+	MainCSS     []string
+	FontPreload string
+	Menu        []MenuItem
+	Cities      []CitySlug
+	City        *CitySlug
 }
 
-// NewRenderer carrega o manifest do Vite (fail-fast) e compila todos os templates SSR.
+// NewRenderer usa a URL pública padrão (https://weather.jeysel.dev).
 func NewRenderer(staticFS fs.FS) (*Renderer, error) {
+	return NewRendererWithBaseURL(staticFS, config.DefaultPublicBaseURL)
+}
+
+// NewRendererWithBaseURL carrega o manifest do Vite (fail-fast), o mapa de
+// slugs dos municípios a partir do GeoJSON embarcado e compila todos os templates SSR.
+func NewRendererWithBaseURL(staticFS fs.FS, publicBaseURL string) (*Renderer, error) {
 	assets, err := LoadMainEntry(staticFS)
 	if err != nil {
 		return nil, err
+	}
+
+	cities, bySlug, err := LoadCitySlugs(staticFS)
+	if err != nil {
+		return nil, err
+	}
+
+	baseURL := strings.TrimRight(publicBaseURL, "/")
+	if baseURL == "" {
+		baseURL = config.DefaultPublicBaseURL
 	}
 
 	funcMap := template.FuncMap{
 		"icon": Icon,
 	}
 
-	tmpls := make(map[string]*template.Template, len(Pages))
+	// Templates de páginas de Pages + templates extras (detalhe de município e 404).
+	tmplNames := make([]string, 0, len(Pages)+2)
 	for _, p := range Pages {
+		tmplNames = append(tmplNames, p.Template)
+	}
+	tmplNames = append(tmplNames, "cidade-detalhe.html", "404.html")
+
+	tmpls := make(map[string]*template.Template, len(tmplNames))
+	for _, name := range tmplNames {
 		t, err := template.New("layout.html").Funcs(funcMap).ParseFS(
 			embeddedTemplates,
 			"templates/layout.html",
-			"templates/_share_button.html",
-			"templates/"+p.Template,
+			"templates/"+name,
 		)
 		if err != nil {
-			return nil, fmt.Errorf("erro compilando template %s: %w", p.Template, err)
+			return nil, fmt.Errorf("erro compilando template %s: %w", name, err)
 		}
-		tmpls[p.Template] = t
+		tmpls[name] = t
 	}
 
 	return &Renderer{
-		templates: tmpls,
-		assets:    assets,
-		menu:      BuildMenu(Pages),
-		staticFS:  staticFS,
+		templates:     tmpls,
+		assets:        assets,
+		menu:          BuildMenu(Pages),
+		staticFS:      staticFS,
+		publicBaseURL: baseURL,
+		cities:        cities,
+		citiesBySlug:  bySlug,
 	}, nil
 }
 
-// RegisterRoutes registra páginas SSR, redirects 308, arquivos estáticos e /health no chi.Router.
+// RegisterRoutes registra páginas SSR, /cidades/{slug}, 404, SEO, redirects 308,
+// arquivos estáticos e /health no chi.Router.
 func (r *Renderer) RegisterRoutes(router chi.Router) {
 	// Liveness probe (nunca depende do BigQuery).
 	router.Get("/health", func(w http.ResponseWriter, req *http.Request) {
@@ -92,30 +132,48 @@ func (r *Renderer) RegisterRoutes(router chi.Router) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	})
 
+	// SEO: /sitemap.xml, /robots.txt e /favicon.ico.
+	router.Get("/sitemap.xml", r.handleSitemap)
+	router.Get("/robots.txt", r.handleRobots)
+	router.Get("/favicon.ico", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "/static/api/favicon.svg", http.StatusMovedPermanently)
+	})
+
 	// Páginas SSR a partir da estrutura central Pages.
 	for _, page := range Pages {
 		p := page
 		router.Get(p.Path, func(w http.ResponseWriter, req *http.Request) {
-			r.renderPage(w, p.Template, p.PageID)
+			r.render(w, http.StatusOK, p.Template, templateData{
+				Page:        p.PageID,
+				Title:       p.Title,
+				Description: p.Description,
+				Canonical:   r.publicBaseURL + p.Path,
+				Cities:      r.cities,
+			})
 		})
 	}
 
-	// Redirects 308 (Streamlit legado + relatórios consolidados), preservando query string.
-	registerRedirect := func(oldPath, newPath string) {
-		router.Get(oldPath, func(w http.ResponseWriter, req *http.Request) {
-			loc := newPath
-			if req.URL.RawQuery != "" {
-				loc = newPath + "?" + req.URL.RawQuery
-			}
-			http.Redirect(w, req, loc, http.StatusPermanentRedirect)
+	// Página individual por município (/cidades/{slug}) sem dependência do BigQuery.
+	router.Get("/cidades/{slug}", func(w http.ResponseWriter, req *http.Request) {
+		slugParam := chi.URLParam(req, "slug")
+		city, ok := r.citiesBySlug[slugParam]
+		if !ok {
+			r.render404(w)
+			return
+		}
+		c := city
+		r.render(w, http.StatusOK, "cidade-detalhe.html", templateData{
+			Page:        "cidade-detalhe",
+			Title:       fmt.Sprintf("%s (SC) — Clima e histórico — Weather Analytics", c.Name),
+			Description: fmt.Sprintf("Temperatura, chuva, vento, UV e alertas climáticos de %s, Santa Catarina.", c.Name),
+			Canonical:   r.publicBaseURL + "/cidades/" + c.Slug,
+			Cities:      r.cities,
+			City:        &c,
 		})
-	}
-	for oldPath, newPath := range LegacyStreamlitRedirects {
-		registerRedirect(oldPath, newPath)
-	}
-	for oldPath, newPath := range ConsolidatedReportRedirects {
-		registerRedirect(oldPath, newPath)
-	}
+	})
+
+	// Redirecionamentos 308 sem cadeia (spec 044) com Cache-Control: max-age=3600.
+	r.registerRedirects(router)
 
 	// Assets estáticos servidos sob /static/api/ com Cache-Control: immutable para assets com hash.
 	fileServer := http.StripPrefix("/static/api/", http.FileServer(http.FS(r.staticFS)))
@@ -125,10 +183,72 @@ func (r *Renderer) RegisterRoutes(router chi.Router) {
 		}
 		fileServer.ServeHTTP(w, req)
 	})
+
+	// Página 404 real para rotas desconhecidas.
+	router.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Path, "/api/") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": http.StatusNotFound,
+				"title":  "Not Found",
+				"detail": "Endpoint não encontrado.",
+			})
+			return
+		}
+		r.render404(w)
+	})
+}
+
+type sitemapURL struct {
+	Loc string `xml:"loc"`
+}
+
+type sitemapURLSet struct {
+	XMLName xml.Name     `xml:"urlset"`
+	Xmlns   string       `xml:"xmlns,attr"`
+	URLs    []sitemapURL `xml:"url"`
+}
+
+func (r *Renderer) handleSitemap(w http.ResponseWriter, _ *http.Request) {
+	urls := make([]sitemapURL, 0, len(Pages)+len(r.cities))
+	for _, p := range Pages {
+		urls = append(urls, sitemapURL{Loc: r.publicBaseURL + p.Path})
+	}
+	for _, c := range r.cities {
+		urls = append(urls, sitemapURL{Loc: r.publicBaseURL + "/cidades/" + c.Slug})
+	}
+	out, err := xml.MarshalIndent(sitemapURLSet{
+		Xmlns: "http://www.sitemaps.org/schemas/sitemap/0.9",
+		URLs:  urls,
+	}, "", "  ")
+	if err != nil {
+		http.Error(w, "erro gerando sitemap", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(xml.Header))
+	_, _ = w.Write(out)
+}
+
+func (r *Renderer) handleRobots(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprintf(w, "User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n", r.publicBaseURL)
+}
+
+func (r *Renderer) render404(w http.ResponseWriter) {
+	r.render(w, http.StatusNotFound, "404.html", templateData{
+		Page:        "404",
+		Title:       "Página não encontrada — Weather Analytics",
+		Description: "A página solicitada não existe no Weather Analytics.",
+		Canonical:   r.publicBaseURL + "/",
+		Cities:      r.cities,
+	})
 }
 
 // RegisterReadyRoute registra GET /ready fora do OpenAPI (spec 032).
-// Detalhes internos de erro ficam apenas no log; a resposta 503 é genérica.
 func RegisterReadyRoute(router chi.Router, check func(ctx context.Context) error) {
 	router.Get("/ready", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -148,24 +268,25 @@ func RegisterReadyRoute(router chi.Router, check func(ctx context.Context) error
 	})
 }
 
-func (r *Renderer) renderPage(w http.ResponseWriter, tmplName, pageID string) {
+func (r *Renderer) render(w http.ResponseWriter, status int, tmplName string, data templateData) {
 	t, ok := r.templates[tmplName]
 	if !ok {
 		http.Error(w, "template não encontrado", http.StatusInternalServerError)
 		return
 	}
+	data.MainJS = r.assets.MainJS
+	data.MainCSS = r.assets.MainCSS
+	data.FontPreload = r.assets.FontPreload
+	data.Menu = r.menu
+	data.OGImage = r.publicBaseURL + "/static/api/og-image.png"
+
 	var buf bytes.Buffer
-	err := t.ExecuteTemplate(&buf, "layout.html", templateData{
-		Page:    pageID,
-		MainJS:  r.assets.MainJS,
-		MainCSS: r.assets.MainCSS,
-		Menu:    r.menu,
-	})
-	if err != nil {
+	if err := t.ExecuteTemplate(&buf, "layout.html", data); err != nil {
+		slog.Error("erro renderizando template", "template", tmplName, "error", err)
 		http.Error(w, "erro renderizando página", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }

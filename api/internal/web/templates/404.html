@@ -1,0 +1,25 @@
+{{ define "content" }}
+<div class="page-main">
+  <section class="page-header">
+    <p class="meta-line">Erro 404</p>
+    <h1>Página não encontrada</h1>
+    <p class="lead">O endereço acessado não existe ou o município informado não foi localizado.</p>
+  </section>
+
+  <section class="section">
+    <div class="filter-field">
+      <label for="busca-404">Buscar município de Santa Catarina</label>
+      <input id="busca-404" class="input input--search" list="lista-municipios-404" placeholder="Digite o nome do município" autocomplete="off" />
+      <datalist id="lista-municipios-404">
+        {{- range .Cities }}
+        <option value="{{ .Name }}"></option>
+        {{- end }}
+      </datalist>
+    </div>
+    <p style="margin-top: 24px">
+      <a class="btn btn--primary" href="/">Voltar para a página inicial</a>
+      <a class="btn" href="/cidades" style="margin-left: 10px">Ver todos os municípios</a>
+    </p>
+  </section>
+</div>
+{{ end }}

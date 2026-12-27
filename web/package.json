@@ -6,13 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test 'src/**/*.test.ts'"
   },
   "devDependencies": {
     "typescript": "~7.0.2",
     "vite": "^8.2.0"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "6.0.1",
     "echarts": "^6.1.0",
     "tom-select": "^2.7.0"
   }

@@ -39,7 +39,7 @@ flowchart LR
 | **Ingestão** | Go 1.26 (`ingest/`) | Binário estático (`weather-ingest`) com coleta concorrente em lotes (50 municípios/request), retry exponencial + `Retry-After` e gravação segura (*fetch → validação → replace*) via BigQuery Load Job NDJSON em `weather_raw.*` |
 | **Warehouse** | Google BigQuery | Datasets `weather_raw`, `staging`, `intermediate`, `marts` e `seeds` (`southamerica-east1`) |
 | **Transformação & Qualidade** | dbt (`dbt-bigquery`) | Modelagem em camadas, testes genéricos/singulares, `source freshness` e execução via `dbt build` |
-| **Serving & Frontend** | Go 1.26 (`chi/v5` + `Huma v2` + `html/template` + `embed.FS`) + Vite/TypeScript + ECharts | 10 páginas analíticas, OpenAPI 3.1 (`/openapi.json`, `/docs`), `/health` + `/ready` (BigQuery `SELECT 1` com coalescing) e 13 domínios `/api/v1/*` com queries parametrizadas (`GROUPING SETS`, poda de partição `date`, `MaxBytesBilled`) e cache TTL thread-safe; imagem `distroless` ([medições](#medições-da-migração-para-go)) |
+| **Serving & Frontend** | Go 1.26 (`chi/v5` + `Huma v2` + `html/template` + `embed.FS`) + Vite/TypeScript + ECharts modular | 5 páginas de dados + 2 institucionais + 295 páginas de município (`/cidades/{slug}`), OpenAPI 3.1 (`/openapi.json`, `/docs`), `/health` + `/ready`, `/sitemap.xml`, `/robots.txt` e 38 endpoints `/api/v1/*` (10 marcados como `deprecated`) ancorados no dia fechado com `MaxBytesBilled` e cache em memória; sistema visual editorial com fonte Archivo local e code splitting por página; imagem `distroless` ([medições](#medições-da-migração-para-go)) |
 | **CI/CD** | GitHub Actions + GHCR | Testes automatizados (`go test -v -race ./...`), `dbt parse`, smoke test de container `--read-only`, publicação de imagens Docker e Dependabot semanal (Go, npm e actions) |
 
 ---
@@ -77,7 +77,9 @@ O núcleo do projeto vive em [`dbt/`](dbt/), seguindo a convenção `staging →
 | **`mart_climate__alerts` multi-evento via `UNNEST`** | Evita descarte de eventos simultâneos (ex.: chuva intensa + vendaval no mesmo dia) com leitura única da fato diária | [ADR-001](docs/adr/001-hardening-ingestao-e-modelagem-dbt.md) |
 | **Consolidação 13 → 10 páginas + melhorias de DataViz** | Remove páginas redundantes (com redirects `308`), substitui pizza por barra horizontal e desempilha 3 eixos Y em 2 painéis sincronizados | [ADR-002](docs/adr/002-consolidacao-dashboard-e-melhorias-dataviz.md) |
 | **Migração da ingestão e Serving API para Go 1.26** | Eficiência: menor uso de recursos (memória e imagem), binário compilado estático, menor superfície de ataque (distroless sem shell, non-root, `readOnlyRootFilesystem`) e mais vazão por CPU, eliminando 100% do Python autoral e preservando `dbt-bigquery` e contratos `/api/v1/*`. Resultados em [Medições da migração para Go](#medições-da-migração-para-go) | [ADR-003](docs/adr/003-migracao-ingestao-e-api-para-go.md) |
-| **Âncora em `MAX(date)` + 2 Service Accounts separadas** | Filtros nunca quebram se o batch atrasar; pipeline (`Data Editor`) e dashboard (`Data Viewer`) operam com privilégio mínimo | [Steering](docs/steering/weather-analytics.md) |
+| **Sistema visual editorial e substituição do Material 3** | Paleta própria claro/escuro de alto contraste, tipografia Archivo variável servida localmente, ECharts modular com code splitting por página e componentes sem framework | [ADR-004](docs/adr/004-sistema-visual-editorial-e-troca-m3.md) |
+| **Simplificação de 10 para 5 páginas de dados** | Organiza a navegação por pergunta do visitante (menu de 6 itens sem submenu, máximo de 3 gráficos por tela/aba), unifica Temperatura/Chuva/Macrorregiões em `/mapa` e Horário/Relatórios em `/cidades/{slug}` com redirects `308` diretos | [ADR-005](docs/adr/005-simplificacao-para-5-paginas-de-dados.md) |
+| **Âncora no dia fechado + 2 Service Accounts separadas** | O dia em andamento fica fora de recordes e alertas (`date < DATE(_extracted_at, 'America/Sao_Paulo')`); pipeline (`Data Editor`) e dashboard (`Data Viewer`) operam com privilégio mínimo | [Steering](docs/steering/weather-analytics.md) |
 
 ### Medições da migração para Go
 
@@ -91,16 +93,17 @@ API em Python/FastAPI → API em Go, medidas em 12/12/2026. Nenhuma consulta ao 
 
 ---
 
-## Dashboard (10 Páginas)
+## Páginas públicas
 
-- **Início (`/`):** KPIs gerais, tabela de **Extremos e Recordes dos últimos 30 dias em SC**, **Sazonalidade via `mart_climate__seasonal`** e **Observabilidade do pipeline**.
-- **Temperatura (`/temperatura`):** **Mapa coroplético de SC (295 municípios)**, rankings de calor/frio, tendência por macrorregião, heatmap de anomalia térmica e **dispersão Altitude × Temperatura**.
-- **Precipitação (`/precipitacao`):** ranking acumulado, distribuição por intensidade em barras horizontais, heatmap regional e tabela detalhada (Top 20).
-- **Alertas (`/alertas`):** resumo por severidade, ocorrências por tipo, ranking de municípios e histórico filtrável.
-- **Horário (`/horario`):** séries horárias, padrão 24h em 2 painéis sincronizados e aba **Resumo & Extremos**.
-- **Cidades (`/cidades`):** perfil completo de um município (temperatura, chuva, vento, UV e alertas).
-- **Comparativo (`/comparativo`):** até 3 cidades lado a lado, heatmap de chuva e comparação *Dia vs. Média Histórica*.
-- **Relatórios:** *Relatório por Cidade* (`/relatorio-cidade`), *Consolidado Mensal* (`/relatorio-mensal`) e *Por Macrorregião* (`/relatorio-macrorregiao`), com deep links na URL e **exportação CSV**.
+Menu principal com 6 itens (sem submenu): **Início**, **Mapa**, **Municípios**, **Comparar**, **Alertas** e **Como foi feito**. **Metodologia** fica no rodapé e em links "Como calculamos". Rotas antigas respondem `308` diretamente para o destino equivalente.
+
+- **Início (`/`):** manchete semanal comparada aos anos anteriores (`/api/v1/home/resumo`), busca de município com extremos da semana, mapa com 4 abas (Pico de calor como padrão), 3 colunas de indicadores combinando período e "Pico da semana", série de 30 dias com faixa histórica, comparação por macrorregião, faixa do processo (Spec 029) e situação dos dados no rodapé.
+- **Mapa (`/mapa`):** responde "onde fez mais calor, frio ou choveu mais?" com 4 indicadores (**Calor**, **Frio**, **Chuva** e **Dias sem chuva**), alternância **Pico** (padrão, com data) vs. **Período**, filtro de 7/30/90 dias e macrorregião, lista dos 10 primeiros, tabela das 8 macrorregiões, **Recordes desde a primeira data disponível** e tabela completa dos 295 municípios com CSV.
+- **Municípios (`/cidades` e `/cidades/{slug}`):** índice com busca, mapa clicável e lista A–Z; página individual com 4 abas na URL (`?aba=resumo|mes|dia|hora`): **Resumo** (semana vs. típico, Extremos em 30d/12m/desde o início, O mês até agora, Dias sem chuva e alertas extremos), **Mês a mês** (barras de 12 meses com típico e meses incompletos sem comparação + tabela mensal com extremos e CSV), **Dia a dia** (faixa térmica + chuva + tabela/CSV) e **Hora a hora** (temperatura e chuva em hora local + extremos com horário).
+- **Comparar (`/comparativo`):** até 3 municípios, 1 indicador e 1 período, com gráfico único, tabela-resumo (média, maior e menor com data) e tabela diária com CSV.
+- **Alertas (`/alertas`):** mostra apenas **eventos extremos** por padrão (calor, chuva, vento, geada e UV), opção "Incluir desvios da média", contagem em linha por tipo, lista paginada e tabela de limiares.
+- **Como foi feito (`/como-foi-feito`):** problema, papel humano e dos agentes, arquitetura em HTML/CSS, rastreabilidade da Spec 029 do requisito à tela, testes, ADRs e limites conhecidos.
+- **Metodologia (`/metodologia`):** definição, fórmula, granularidade, fonte e limitação de cada métrica (incluindo pico vs. média, mês até agora, dias sem chuva e meses incompletos), dia fechado, modelo meteorológico, limiares de alerta e tabela de sazonalidade alimentada pela API.
 
 ---
 
@@ -142,8 +145,11 @@ Em cada arquivo, preencha o projeto GCP e ajuste o nome da chave. O passo 2 não
 # Testes da ingestão Go (-race)
 docker compose -f docker-compose.dev.yml run --rm go-dev sh -c "cd ingest && go test -v -race ./..."
 
-# Testes da Serving API Go (-race, incluindo paridade de labels contra web/src/labels.ts)
+# Testes da Serving API Go (-race, incluindo paridade de labels contra web/src/labels.ts e mart_climate.yml)
 docker compose -f docker-compose.dev.yml run --rm go-dev sh -c "cd api && go test -v -race ./..."
+
+# Testes unitários do frontend TypeScript (Node 22+ nativo, sem dependência extra)
+cd web && npm test
 ```
 
 ### 3. Build e Execução da Serving API
@@ -166,5 +172,6 @@ docker compose -f docker-compose.pipeline.yml run --rm weather-pipeline
 
 ## Licença
 
-Código, modelos dbt e documentação sob licença **[MIT](LICENSE)**.  
-Dados climáticos fornecidos pela [Open-Meteo](https://open-meteo.com/) sob [CC BY 4.0](https://open-meteo.com/en/licence).
+- **Código, modelos dbt e documentação:** licença **[MIT](LICENSE)**.
+- **Dados climáticos:** fornecidos pela [Open-Meteo](https://open-meteo.com/) sob **[CC BY 4.0](https://open-meteo.com/en/licence)**.
+- **Tipografia:** Archivo Variable (`@fontsource-variable/archivo`) sob **[SIL Open Font License 1.1](https://openfontlicense.org/)**.

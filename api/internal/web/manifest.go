@@ -4,20 +4,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"strings"
 )
 
-// Assets contém os caminhos resolvidos com hash do entrypoint Vite src/main.ts.
+// Assets contém os caminhos resolvidos com hash do entrypoint Vite src/main.ts,
+// incluindo o arquivo .woff2 latino da fonte Archivo Variable para preload (spec 042).
 type Assets struct {
-	MainJS  string
-	MainCSS []string
+	MainJS      string
+	MainCSS     []string
+	FontPreload string
 }
 
 type manifestEntry struct {
-	File string   `json:"file"`
-	CSS  []string `json:"css"`
+	File   string   `json:"file"`
+	CSS    []string `json:"css"`
+	Assets []string `json:"assets"`
 }
 
-// LoadMainEntry lê `.vite/manifest.json` a partir de staticFS (fail-fast — spec 006).
+// LoadMainEntry lê `.vite/manifest.json` a partir de staticFS (fail-fast — spec 006/042).
 func LoadMainEntry(staticFS fs.FS) (Assets, error) {
 	const manifestRel = ".vite/manifest.json"
 	data, err := fs.ReadFile(staticFS, manifestRel)
@@ -43,8 +47,22 @@ func LoadMainEntry(staticFS fs.FS) (Assets, error) {
 	for _, css := range entry.CSS {
 		cssList = append(cssList, "/static/api/"+css)
 	}
+
+	// Resolve dinamicamente apenas o subset latino da fonte variável (exclui latin-ext).
+	var fontPreload string
+	for _, asset := range entry.Assets {
+		lower := strings.ToLower(asset)
+		if strings.HasSuffix(lower, ".woff2") &&
+			strings.Contains(lower, "archivo-latin-") &&
+			!strings.Contains(lower, "latin-ext") {
+			fontPreload = "/static/api/" + asset
+			break
+		}
+	}
+
 	return Assets{
-		MainJS:  "/static/api/" + entry.File,
-		MainCSS: cssList,
+		MainJS:      "/static/api/" + entry.File,
+		MainCSS:     cssList,
+		FontPreload: fontPreload,
 	}, nil
 }

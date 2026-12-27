@@ -2,19 +2,21 @@ package web
 
 import "sort"
 
-// Page define uma rota de página SSR e seu item de menu (fonte única — spec 006/017).
+// Page define uma rota de página SSR, seus metadados SEO e seu item de menu (fonte única — specs 006/043/044).
 type Page struct {
 	Path         string
 	Template     string
 	PageID       string
+	Title        string
+	Description  string
 	MenuLabel    string
-	MenuIcon     string
 	MenuPosition int
-	MenuGroup    string // vazio = item de topo; preenchido = submenu (ex.: "Relatórios")
+	MenuGroup    string // reservado; sem submenu na spec 044
+	ShowInNav    bool
+	Highlight    bool
 }
 
-// MenuItem representa um item na barra de navegação: página de topo (Children vazio)
-// ou submenu (IsGroup == true com Children ordenados).
+// MenuItem representa um item na barra de navegação.
 type MenuItem struct {
 	IsGroup      bool
 	Label        string
@@ -23,156 +25,100 @@ type MenuItem struct {
 	MenuPosition int
 }
 
-// Pages é a estrutura central de páginas do dashboard.
+// Pages é a estrutura central de páginas públicas do Weather Analytics (5 páginas de dados + Como foi feito + Metodologia).
 var Pages = []Page{
 	{
 		Path:         "/",
 		Template:     "home.html",
 		PageID:       "home",
+		Title:        "Weather Analytics · Clima em Santa Catarina",
+		Description:  "Panorama climático semanal dos 295 municípios de Santa Catarina comparado aos anos anteriores.",
 		MenuLabel:    "Início",
-		MenuIcon:     "sun-cloud",
-		MenuPosition: 0,
-	},
-	{
-		Path:         "/temperatura",
-		Template:     "temperatura.html",
-		PageID:       "temperatura",
-		MenuLabel:    "Temperatura",
-		MenuIcon:     "thermometer",
 		MenuPosition: 1,
+		ShowInNav:    true,
 	},
 	{
-		Path:         "/precipitacao",
-		Template:     "precipitacao.html",
-		PageID:       "precipitacao",
-		MenuLabel:    "Precipitação",
-		MenuIcon:     "cloud-rain",
+		Path:         "/mapa",
+		Template:     "mapa.html",
+		PageID:       "mapa",
+		Title:        "Mapa de Santa Catarina · Weather Analytics",
+		Description:  "Onde fez mais calor, mais frio, choveu mais ou há mais dias sem chuva nos 295 municípios de Santa Catarina.",
+		MenuLabel:    "Mapa",
 		MenuPosition: 2,
-	},
-	{
-		Path:         "/alertas",
-		Template:     "alertas.html",
-		PageID:       "alertas",
-		MenuLabel:    "Alertas",
-		MenuIcon:     "alert-triangle",
-		MenuPosition: 3,
-	},
-	{
-		Path:         "/horario",
-		Template:     "horario.html",
-		PageID:       "horario",
-		MenuLabel:    "Horário",
-		MenuIcon:     "clock",
-		MenuPosition: 4,
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/cidades",
 		Template:     "cidades.html",
 		PageID:       "cidades",
-		MenuLabel:    "Cidades",
-		MenuIcon:     "building",
-		MenuPosition: 5,
+		Title:        "Municípios de Santa Catarina · Weather Analytics",
+		Description:  "Busque qualquer um dos 295 municípios catarinenses no mapa ou na lista alfabética.",
+		MenuLabel:    "Municípios",
+		MenuPosition: 3,
+		ShowInNav:    true,
 	},
 	{
 		Path:         "/comparativo",
 		Template:     "comparativo.html",
 		PageID:       "comparativo",
-		MenuLabel:    "Comparativo",
-		MenuIcon:     "git-compare",
+		Title:        "Comparar municípios · Weather Analytics",
+		Description:  "Compare até três municípios de Santa Catarina no mesmo gráfico, com resumo de extremos e exportação CSV.",
+		MenuLabel:    "Comparar",
+		MenuPosition: 4,
+		ShowInNav:    true,
+	},
+	{
+		Path:         "/alertas",
+		Template:     "alertas.html",
+		PageID:       "alertas",
+		Title:        "Alertas climáticos · Weather Analytics",
+		Description:  "Eventos climáticos extremos e desvios da média nos municípios de Santa Catarina.",
+		MenuLabel:    "Alertas",
+		MenuPosition: 5,
+		ShowInNav:    true,
+	},
+	{
+		Path:         "/como-foi-feito",
+		Template:     "como-foi-feito.html",
+		PageID:       "como-foi-feito",
+		Title:        "Como foi feito · Weather Analytics",
+		Description:  "Arquitetura, processo orientado por especificações, decisões de engenharia e limites conhecidos.",
+		MenuLabel:    "Como foi feito",
 		MenuPosition: 6,
+		ShowInNav:    true,
+		Highlight:    true,
 	},
 	{
-		Path:         "/relatorio-cidade",
-		Template:     "relatorio-cidade.html",
-		PageID:       "relatorio-cidade",
-		MenuLabel:    "Relatório por Cidade",
-		MenuIcon:     "file-text",
+		Path:         "/metodologia",
+		Template:     "metodologia.html",
+		PageID:       "metodologia",
+		Title:        "Metodologia · Weather Analytics",
+		Description:  "Definições, fórmulas, fonte Open-Meteo, dia fechado, limites de alerta e médias sazonais.",
+		MenuLabel:    "Metodologia",
 		MenuPosition: 7,
-		MenuGroup:    "Relatórios",
-	},
-	{
-		Path:         "/relatorio-mensal",
-		Template:     "relatorio-mensal.html",
-		PageID:       "relatorio-mensal",
-		MenuLabel:    "Consolidado Mensal",
-		MenuIcon:     "calendar",
-		MenuPosition: 8,
-		MenuGroup:    "Relatórios",
-	},
-	{
-		Path:         "/relatorio-macrorregiao",
-		Template:     "relatorio-macrorregiao.html",
-		PageID:       "relatorio-macrorregiao",
-		MenuLabel:    "Por Macrorregião",
-		MenuIcon:     "map",
-		MenuPosition: 9,
-		MenuGroup:    "Relatórios",
+		ShowInNav:    false,
 	},
 }
 
-// LegacyStreamlitRedirects mapeia URLs antigas do Streamlit para as novas rotas (308 — spec 015).
-var LegacyStreamlitRedirects = map[string]string{
-	"/Temperatura":          "/temperatura",
-	"/Precipitacao":         "/precipitacao",
-	"/Alertas":              "/alertas",
-	"/Cidades":              "/cidades",
-	"/Comparativo":          "/comparativo",
-	"/Relatorio_por_Cidade": "/relatorio-cidade",
-	"/Horario":              "/horario",
-}
-
-// ConsolidatedReportRedirects mapeia relatórios consolidados para suas páginas (308 — ADR-002).
-var ConsolidatedReportRedirects = map[string]string{
-	"/relatorio-extremos":        "/",
-	"/relatorio-chuva-acumulada": "/precipitacao",
-	"/relatorio-horario":         "/horario",
-}
-
-// BuildMenu achata Pages na árvore de navegação ordenada por MenuPosition (spec 017).
+// BuildMenu monta a barra de navegação ordenada por MenuPosition apenas com páginas visíveis no menu.
 func BuildMenu(pages []Page) []MenuItem {
-	sorted := make([]Page, len(pages))
-	copy(sorted, pages)
+	sorted := make([]Page, 0, len(pages))
+	for _, p := range pages {
+		if p.ShowInNav {
+			sorted = append(sorted, p)
+		}
+	}
 	sort.Slice(sorted, func(i, j int) bool {
 		return sorted[i].MenuPosition < sorted[j].MenuPosition
 	})
 
-	var top []MenuItem
-	groups := make(map[string][]Page)
-	var groupOrder []string
-
+	top := make([]MenuItem, 0, len(sorted))
 	for _, p := range sorted {
-		if p.MenuGroup == "" {
-			top = append(top, MenuItem{
-				IsGroup:      false,
-				Page:         p,
-				MenuPosition: p.MenuPosition,
-			})
-		} else {
-			if _, exists := groups[p.MenuGroup]; !exists {
-				groupOrder = append(groupOrder, p.MenuGroup)
-			}
-			groups[p.MenuGroup] = append(groups[p.MenuGroup], p)
-		}
-	}
-
-	for _, label := range groupOrder {
-		children := groups[label]
-		minPos := children[0].MenuPosition
-		for _, c := range children[1:] {
-			if c.MenuPosition < minPos {
-				minPos = c.MenuPosition
-			}
-		}
 		top = append(top, MenuItem{
-			IsGroup:      true,
-			Label:        label,
-			Children:     children,
-			MenuPosition: minPos,
+			IsGroup:      false,
+			Page:         p,
+			MenuPosition: p.MenuPosition,
 		})
 	}
-
-	sort.Slice(top, func(i, j int) bool {
-		return top[i].MenuPosition < top[j].MenuPosition
-	})
 	return top
 }

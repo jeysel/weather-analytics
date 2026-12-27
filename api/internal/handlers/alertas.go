@@ -58,13 +58,26 @@ type AlertaRecenteRow struct {
 }
 
 type AlertasRecentesResponse struct {
-	Rows []AlertaRecenteRow `json:"rows"`
+	Total int64              `json:"total"`
+	Rows  []AlertaRecenteRow `json:"rows"`
 }
 
 type alertasInput struct {
 	Days     int    `query:"days" default:"7" minimum:"7" maximum:"60"`
 	Meso     string `query:"meso"`
 	Severity string `query:"severity" enum:",critical,high,medium,low"`
+}
+
+type alertasRecentesInput struct {
+	Days     int    `query:"days" default:"7" minimum:"7" maximum:"60"`
+	Meso     string `query:"meso"`
+	Severity string `query:"severity" enum:",critical,high,medium,low"`
+	Limit    int    `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	Offset   int    `query:"offset" default:"0" minimum:"0"`
+}
+
+type countBQRow struct {
+	Total int64 `bigquery:"total"`
 }
 
 type alertasResumoBQRow struct {
@@ -100,10 +113,10 @@ type alertaRecenteBQRow struct {
 	UVIndexMax bigquery.NullFloat64 `bigquery:"uv_index_max"`
 }
 
-func (s *Service) alertasBaseWhere(ctx context.Context, in *alertasInput) (string, map[string]any, error) {
-	clause := "date >= DATE_SUB(@max_date, INTERVAL @days DAY)"
-	params := map[string]any{"days": int64(in.Days)}
-	mesoClause, mesoParams, err := s.mesoFilter(ctx, in.Meso)
+func (s *Service) alertasBaseWhere(ctx context.Context, days int, meso, severity string) (string, map[string]any, error) {
+	clause := dateWindowClause("date", "days")
+	params := map[string]any{"days": int64(days)}
+	mesoClause, mesoParams, err := s.mesoFilter(ctx, meso)
 	if err != nil {
 		return "", nil, err
 	}
@@ -111,9 +124,9 @@ func (s *Service) alertasBaseWhere(ctx context.Context, in *alertasInput) (strin
 		clause += "\n          " + mesoClause
 		params = mergeParams(params, mesoParams)
 	}
-	if in.Severity != "" {
+	if severity != "" {
 		clause += "\n          AND severity = @severity"
-		params["severity"] = in.Severity
+		params["severity"] = severity
 	}
 	return clause, params, nil
 }
@@ -133,7 +146,7 @@ func (s *Service) registerAlertas(api huma.API) {
 		if anchorStr == nil {
 			return &struct{ Body AlertasResumoResponse }{}, nil
 		}
-		where, params, err := s.alertasBaseWhere(ctx, in)
+		where, params, err := s.alertasBaseWhere(ctx, in.Days, in.Meso, in.Severity)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +192,7 @@ func (s *Service) registerAlertas(api huma.API) {
 		if anchorStr == nil {
 			return &struct{ Body PorTipoResponse }{Body: PorTipoResponse{Rows: []PorTipoRow{}}}, nil
 		}
-		where, params, err := s.alertasBaseWhere(ctx, in)
+		where, params, err := s.alertasBaseWhere(ctx, in.Days, in.Meso, in.Severity)
 		if err != nil {
 			return nil, err
 		}
@@ -216,6 +229,7 @@ func (s *Service) registerAlertas(api huma.API) {
 		Path:        "/api/v1/alertas/municipios",
 		Summary:     "Municípios com mais alertas no período",
 		Tags:        []string{"alertas"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *alertasInput) (*struct{ Body AlertasMunicipiosResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableAlerts)
 		if err != nil {
@@ -224,7 +238,7 @@ func (s *Service) registerAlertas(api huma.API) {
 		if anchorStr == nil {
 			return &struct{ Body AlertasMunicipiosResponse }{Body: AlertasMunicipiosResponse{Rows: []AlertasMunicipioRow{}}}, nil
 		}
-		where, params, err := s.alertasBaseWhere(ctx, in)
+		where, params, err := s.alertasBaseWhere(ctx, in.Days, in.Meso, in.Severity)
 		if err != nil {
 			return nil, err
 		}
@@ -262,17 +276,17 @@ func (s *Service) registerAlertas(api huma.API) {
 		OperationID: "alertas-recentes",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/alertas/recentes",
-		Summary:     "Até 200 alertas recentes ordenados por data DESC, severidade ASC",
+		Summary:     "Alertas recentes paginados, ordenados por data e gravidade real",
 		Tags:        []string{"alertas"},
-	}, func(ctx context.Context, in *alertasInput) (*struct{ Body AlertasRecentesResponse }, error) {
-		anchorStr, anchorDate, err := s.anchorDate(ctx, tableAlerts)
+	}, func(ctx context.Context, in *alertasRecentesInput) (*struct{ Body AlertasRecentesResponse }, error) {
+		anchorStr, anchorDate, err := s.closedAnchorDate(ctx)
 		if err != nil {
 			return nil, err
 		}
 		if anchorStr == nil {
-			return &struct{ Body AlertasRecentesResponse }{Body: AlertasRecentesResponse{Rows: []AlertaRecenteRow{}}}, nil
+			return &struct{ Body AlertasRecentesResponse }{Body: AlertasRecentesResponse{Total: 0, Rows: []AlertaRecenteRow{}}}, nil
 		}
-		where, params, err := s.alertasBaseWhere(ctx, in)
+		where, params, err := s.alertasBaseWhere(ctx, in.Days, in.Meso, in.Severity)
 		if err != nil {
 			return nil, err
 		}
@@ -280,6 +294,21 @@ func (s *Service) registerAlertas(api huma.API) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("erro montando tabela", err)
 		}
+
+		baseParams := mergeParams(params, map[string]any{"max_date": anchorDate})
+		var countRows []countBQRow
+		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
+			SELECT COUNT(*) AS total
+			FROM %s
+			WHERE %s
+		`, tbl, where), baseParams, &countRows); err != nil {
+			return nil, huma.Error500InternalServerError("erro contando alertas recentes", err)
+		}
+		var total int64
+		if len(countRows) > 0 {
+			total = countRows[0].Total
+		}
+
 		var rows []alertaRecenteBQRow
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT
@@ -291,9 +320,17 @@ func (s *Service) registerAlertas(api huma.API) {
 			  uv_index_max
 			FROM %s
 			WHERE %s
-			ORDER BY date DESC, severity ASC
-			LIMIT 200
-		`, tbl, where), mergeParams(params, map[string]any{"max_date": anchorDate}), &rows); err != nil {
+			ORDER BY date DESC,
+			  CASE severity
+			    WHEN 'critical' THEN 1
+			    WHEN 'high'     THEN 2
+			    WHEN 'medium'   THEN 3
+			    WHEN 'low'      THEN 4
+			    ELSE 5
+			  END ASC,
+			  city_name ASC
+			LIMIT @limit OFFSET @offset
+		`, tbl, where), mergeParams(baseParams, map[string]any{"limit": int64(in.Limit), "offset": int64(in.Offset)}), &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando alertas recentes", err)
 		}
 		out := make([]AlertaRecenteRow, 0, len(rows))
@@ -313,6 +350,6 @@ func (s *Service) registerAlertas(api huma.API) {
 				UVIndexMax:  bq.NullFloatPtr(r.UVIndexMax),
 			})
 		}
-		return &struct{ Body AlertasRecentesResponse }{Body: AlertasRecentesResponse{Rows: out}}, nil
+		return &struct{ Body AlertasRecentesResponse }{Body: AlertasRecentesResponse{Total: total, Rows: out}}, nil
 	})
 }

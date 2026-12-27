@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -39,8 +38,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Fail-fast: valida manifest do Vite e compila todos os templates antes de subir.
-	renderer, err := web.NewRenderer(staticFS)
+	// Fail-fast: valida manifest do Vite, slugs de municípios e compila todos os templates antes de subir.
+	renderer, err := web.NewRendererWithBaseURL(staticFS, cfg.PublicBaseURL)
 	if err != nil {
 		slog.Error("Falha na inicialização SSR", "error", err)
 		os.Exit(1)
@@ -60,8 +59,7 @@ func main() {
 	renderer.RegisterRoutes(router)
 	web.RegisterReadyRoute(router, bqClient.Ready)
 
-	humaCfg := huma.DefaultConfig("Weather Analytics — API", "1.0.0")
-	humaCfg.Info.Description = "Camada de serving do dashboard: páginas SSR (html/template) + endpoints JSON (/api/v1/*)."
+	humaCfg := handlers.NewHumaConfig()
 	api := humachi.New(router, humaCfg)
 
 	svc := handlers.NewService(bqClient)

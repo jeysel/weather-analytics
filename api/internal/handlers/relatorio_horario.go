@@ -97,24 +97,24 @@ func (s *Service) registerRelatorioHorario(api huma.API) {
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT
 			  ROUND(MAX(temperature_c), 1)         AS temp_max_v,
-			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MAX_BY(observed_at, temperature_c), 'America/Sao_Paulo')         AS temp_max_at,
+			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MAX_BY(observed_at, temperature_c))         AS temp_max_at,
 			  ROUND(MIN(temperature_c), 1)         AS temp_min_v,
-			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MIN_BY(observed_at, temperature_c), 'America/Sao_Paulo')         AS temp_min_at,
+			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MIN_BY(observed_at, temperature_c))         AS temp_min_at,
 			  ROUND(MAX(relative_humidity_pct), 1) AS hum_max_v,
-			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MAX_BY(observed_at, relative_humidity_pct), 'America/Sao_Paulo') AS hum_max_at,
+			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MAX_BY(observed_at, relative_humidity_pct)) AS hum_max_at,
 			  ROUND(MIN(relative_humidity_pct), 1) AS hum_min_v,
-			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MIN_BY(observed_at, relative_humidity_pct), 'America/Sao_Paulo') AS hum_min_at,
+			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MIN_BY(observed_at, relative_humidity_pct)) AS hum_min_at,
 			  ROUND(MAX(precipitation_mm), 1)      AS precip_max_v,
-			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MAX_BY(observed_at, precipitation_mm), 'America/Sao_Paulo')      AS precip_max_at,
+			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MAX_BY(observed_at, precipitation_mm))      AS precip_max_at,
 			  ROUND(MAX(wind_speed_kmh), 1)        AS wind_max_v,
-			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MAX_BY(observed_at, wind_speed_kmh), 'America/Sao_Paulo')        AS wind_max_at,
+			  FORMAT_TIMESTAMP('%%d/%%m/%%Y %%Hh', MAX_BY(observed_at, wind_speed_kmh))        AS wind_max_at,
 			  ROUND(AVG(temperature_c), 1)         AS temp_avg,
 			  ROUND(AVG(relative_humidity_pct), 1) AS hum_avg,
 			  ROUND(SUM(precipitation_mm), 1)      AS precip_total
 			FROM %s
 			WHERE city_name = @city
-			  AND date >= DATE_SUB(@max_date, INTERVAL @days DAY)
-		`, tbl), params, &aggBQ); err != nil {
+			  AND %s
+		`, tbl, dateWindowClause("date", "days")), params, &aggBQ); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando extremos horários", err)
 		}
 
@@ -132,10 +132,10 @@ func (s *Service) registerRelatorioHorario(api huma.API) {
 			  ROUND(MAX(wind_speed_kmh), 1)        AS wind_max
 			FROM %s
 			WHERE city_name = @city
-			  AND date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			  AND %s
 			GROUP BY date
 			ORDER BY date
-		`, tbl), params, &diasBQ); err != nil {
+		`, tbl, dateWindowClause("date", "days")), params, &diasBQ); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando resumo diário horário", err)
 		}
 

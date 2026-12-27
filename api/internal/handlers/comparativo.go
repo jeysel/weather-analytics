@@ -174,9 +174,9 @@ func (s *Service) registerComparativo(api huma.API) {
 			SELECT date, city_name, ROUND(%s, 1) AS valor
 			FROM %s
 			WHERE city_name IN (%s)
-			  AND date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			  AND %s
 			ORDER BY date, city_name
-		`, col, tbl, strings.Join(placeholders, ", ")), params, &rows); err != nil {
+		`, col, tbl, strings.Join(placeholders, ", "), dateWindowClause("date", "days")), params, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando série comparativa", err)
 		}
 
@@ -233,6 +233,7 @@ func (s *Service) registerComparativo(api huma.API) {
 		Path:        "/api/v1/comparativo/chuva-heatmap",
 		Summary:     "Mapa de calor de chuva diária por município numa mesorregião",
 		Tags:        []string{"comparativo"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *chuvaHeatmapInput) (*struct{ Body ChuvaHeatmapResponse }, error) {
 		if err := s.requireMeso(ctx, in.Meso); err != nil {
 			return nil, err
@@ -253,10 +254,10 @@ func (s *Service) registerComparativo(api huma.API) {
 			SELECT date, city_name, ROUND(SUM(precipitation_mm), 1) AS precipitation_mm
 			FROM %s
 			WHERE mesoregion = @meso
-			  AND date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			  AND %s
 			GROUP BY date, city_name
 			ORDER BY city_name, date
-		`, tbl), map[string]any{"meso": in.Meso, "max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days")), map[string]any{"meso": in.Meso, "max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando heatmap chuva", err)
 		}
 		out := make([]ChuvaHeatmapRow, 0, len(rows))
@@ -280,6 +281,13 @@ func (s *Service) registerComparativo(api huma.API) {
 		if err := s.requireCidade(ctx, in.City); err != nil {
 			return nil, err
 		}
+		closedStr, closedDate, err := s.closedAnchorDate(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if closedStr == nil {
+			return &struct{ Body DatasDisponiveisResponse }{Body: DatasDisponiveisResponse{Dates: []string{}}}, nil
+		}
 		tbl, err := s.bq.Tbl(tableHourly, false)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("erro montando tabela", err)
@@ -289,9 +297,10 @@ func (s *Service) registerComparativo(api huma.API) {
 			SELECT DISTINCT date
 			FROM %s
 			WHERE city_name = @city
+			  AND date <= @closed_date
 			ORDER BY date DESC
 			LIMIT 60
-		`, tbl), map[string]any{"city": in.City}, &rows); err != nil {
+		`, tbl), map[string]any{"city": in.City, "closed_date": closedDate}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando datas disponíveis", err)
 		}
 		dates := make([]string, 0, len(rows))
@@ -309,6 +318,7 @@ func (s *Service) registerComparativo(api huma.API) {
 		Path:        "/api/v1/comparativo/dia-vs-historico",
 		Summary:     "Perfil horário do dia selecionado versus média dos 30 dias anteriores",
 		Tags:        []string{"comparativo"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *diaVsHistoricoInput) (*struct{ Body DiaVsHistoricoResponse }, error) {
 		if err := s.requireCidade(ctx, in.City); err != nil {
 			return nil, err

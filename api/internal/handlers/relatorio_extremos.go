@@ -61,6 +61,7 @@ func (s *Service) registerRelatorioExtremos(api huma.API) {
 		Path:        "/api/v1/relatorio-extremos/dados",
 		Summary:     "6 recordes climáticos estaduais na janela",
 		Tags:        []string{"relatorio-extremos"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *relatorioExtremosInput) (*struct{ Body RelatorioExtremosResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {
@@ -87,9 +88,9 @@ func (s *Service) registerRelatorioExtremos(api huma.API) {
 			  MAX_BY(STRUCT(city_name, date, ROUND(wind_speed_max_kmh, 1) AS valor), wind_speed_max_kmh) AS maior_vento,
 			  MAX_BY(STRUCT(city_name, date, ROUND(uv_index_max, 1) AS valor), uv_index_max)           AS maior_uv
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @dias DAY)
+			WHERE %s
 			  %s
-		`, tbl, clause), mergeParams(map[string]any{"max_date": anchorDate, "dias": int64(in.Dias)}, mesoParams), &rows); err != nil {
+		`, tbl, dateWindowClause("date", "dias"), clause), mergeParams(map[string]any{"max_date": anchorDate, "dias": int64(in.Dias)}, mesoParams), &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando extremos", err)
 		}
 
@@ -102,7 +103,7 @@ func (s *Service) registerRelatorioExtremos(api huma.API) {
 			makeExtremoRow("Menor temperatura mínima (°C)", r.MenorTempMin),
 			makeExtremoRow("Maior amplitude térmica (°C)", r.MaiorAmplitude),
 			makeExtremoRow("Maior precipitação em 24 h (mm)", r.MaiorPrecip),
-			makeExtremoRow("Maior rajada de vento (km/h)", r.MaiorVento),
+			makeExtremoRow("Maior velocidade do vento (km/h)", r.MaiorVento),
 			makeExtremoRow("Maior índice UV", r.MaiorUV),
 		}
 		return &struct{ Body RelatorioExtremosResponse }{Body: RelatorioExtremosResponse{Rows: out}}, nil

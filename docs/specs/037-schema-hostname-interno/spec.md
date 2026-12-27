@@ -4,12 +4,12 @@
 [ ] Nova feature  [ ] Melhoria  [x] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[x] draft  [ ] em implementação  [ ] implementado  [ ] arquivado  [x] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [x] com pendências
 
-Registrada em 2026-12-12. Nada implementado.
+Registrada em 2026-12-12. Opção A implementada em `NewHumaConfig()` (`CreateHooks = nil`), verificada por `TestNoInternalSchemaField`.
 
 ## Pendências
-- [ ] **PENDENTE:** decidir a opção (D1) e implementar a correção.
+- [x] Decidir a opção (D1: Opção A) e implementar a correção.
 - [ ] **PENDENTE:** publicar em staging e produção e conferir na URL pública.
 
 ## Resumo

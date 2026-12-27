@@ -182,7 +182,7 @@ func buildCidadeResumo(rows []CidadeClimaRow) *CidadeClimaResumo {
 		tAnom = append(tAnom, r.TempAnomalyC)
 		if r.PrecipitationMM != nil {
 			precipSum += *r.PrecipitationMM
-			if *r.PrecipitationMM > 0 {
+			if *r.PrecipitationMM >= rainDayThresholdMM {
 				diasChuva++
 			}
 		}
@@ -240,9 +240,9 @@ func (s *Service) registerCidades(api huma.API) {
 			       precipitation_mm, precipitation_class, wind_speed_max_kmh, uv_index_max
 			FROM %s
 			WHERE city_name = @city
-			  AND date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			  AND %s
 			ORDER BY date
-		`, tbl), map[string]any{"city": in.City, "max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days")), map[string]any{"city": in.City, "max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando clima da cidade", err)
 		}
 		if len(rows) == 0 {
@@ -301,10 +301,10 @@ func (s *Service) registerCidades(api huma.API) {
 			       uv_index_max
 			FROM %s
 			WHERE city_name = @city
-			  AND date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			  AND %s
 			ORDER BY date DESC
 			LIMIT 100
-		`, tbl), map[string]any{"city": in.City, "max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days")), map[string]any{"city": in.City, "max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando alertas da cidade", err)
 		}
 		out := make([]CidadeAlertaRow, 0, len(rows))

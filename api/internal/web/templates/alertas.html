@@ -1,73 +1,77 @@
-{{ define "title" }}Alertas Climáticos — Weather Analytics{{ end }}
 {{ define "content" }}
-<nav class="breadcrumb" aria-label="Trilha de navegação">
-  <a href="/">Início</a> <span aria-hidden="true">/</span> Alertas Climáticos
-</nav>
-
-<h1 class="heading-icon">{{ icon "alert-triangle" 26 }}<span>Alertas Climáticos</span></h1>
-<p id="alertas-caption" class="page-caption" hidden></p>
-
-<form class="filter-bar" id="alertas-filtros" autocomplete="off">
-  <div class="filter-field">
-    <label for="filtro-dias">Período (dias)</label>
-    <input type="number" id="filtro-dias" name="dias" min="7" max="60" step="7" value="7" />
-  </div>
-  <div class="filter-field">
-    <label for="filtro-mesorregiao">Macrorregião</label>
-    <select id="filtro-mesorregiao" name="mesorregiao">
-      <option value="Todas">Todas</option>
-    </select>
-  </div>
-  <div class="filter-field">
-    <label for="filtro-severidade">Severidade</label>
-    <select id="filtro-severidade" name="severidade">
-      <option value="Todas">Todas</option>
-      <option value="critical">critical</option>
-      <option value="high">high</option>
-      <option value="medium">medium</option>
-      <option value="low">low</option>
-    </select>
-  </div>
-</form>
-
-<p id="alertas-erro" class="page-subtitle" hidden></p>
-
-<div class="kpi-row">
-  <div class="kpi"><span class="kpi-label">Total</span><span class="kpi-value" id="kpi-total">—</span></div>
-  <div class="kpi"><span class="kpi-label"><span class="status-dot status-dot--critical" aria-hidden="true"></span>Críticos</span><span class="kpi-value" id="kpi-critical">—</span></div>
-  <div class="kpi"><span class="kpi-label"><span class="status-dot status-dot--high" aria-hidden="true"></span>Altos</span><span class="kpi-value" id="kpi-high">—</span></div>
-  <div class="kpi"><span class="kpi-label"><span class="status-dot status-dot--medium" aria-hidden="true"></span>Médios</span><span class="kpi-value" id="kpi-medium">—</span></div>
-  <div class="kpi"><span class="kpi-label"><span class="status-dot status-dot--low" aria-hidden="true"></span>Baixos</span><span class="kpi-value" id="kpi-low">—</span></div>
-</div>
-
-<div class="alertas-grid">
-  <section class="panel">
-    <h2 id="portipo-titulo">Por tipo de alerta</h2>
-    <p id="msg-portipo-vazio" hidden>Sem alertas no período e filtros selecionados.</p>
-    <div id="chart-portipo" class="chart" style="width: 100%; height: 320px"></div>
+<div class="page-main">
+  <section class="page-header">
+    <p class="meta-line" id="alertas-caption">Carregando data do dia fechado...</p>
+    <h1>Alertas</h1>
+    <p class="lead">Eventos extremos registrados em dias fechados em Santa Catarina: calor extremo, chuva forte, vento forte, geada e índice UV extremo.</p>
   </section>
-  <section class="panel">
-    <h2 id="municipios-titulo">Municípios mais afetados</h2>
-    <p id="msg-municipios-vazio" hidden>Sem alertas no período e filtros selecionados.</p>
-    <div id="chart-municipios" class="chart chart--dynamic" style="width: 100%; height: 320px"></div>
+
+  <div class="filter-bar">
+    <div class="filter-field">
+      <label>Período</label>
+      <div id="alertas-periodo"></div>
+    </div>
+    <div class="filter-field">
+      <label for="alertas-meso">Macrorregião</label>
+      <select class="select" id="alertas-meso">
+        <option value="Todas">Todas (estado)</option>
+      </select>
+    </div>
+    <div class="filter-field">
+      <label for="alertas-gravidade">Gravidade</label>
+      <select class="select" id="alertas-gravidade">
+        <option value="">Todas</option>
+        <option value="critical">Crítica</option>
+        <option value="high">Alta</option>
+        <option value="medium">Média</option>
+        <option value="low">Baixa</option>
+      </select>
+    </div>
+    <div class="filter-field filter-field--check">
+      <label class="checkbox-inline" for="alertas-desvios">
+        <input type="checkbox" id="alertas-desvios" />
+        <span>Incluir desvios da média</span>
+      </label>
+    </div>
+  </div>
+
+  <div id="alertas-state" hidden></div>
+
+  <section class="section section--tight">
+    <div id="alertas-contagens" class="alert-counts" aria-label="Contagem de alertas por tipo"></div>
+  </section>
+
+  <section class="section section--divided">
+    <div class="section__head">
+      <div>
+        <h2>Alertas recentes</h2>
+        <p class="caption" id="alertas-lista-meta">Ordenados por data mais recente e maior gravidade. <a href="/metodologia">Como calculamos</a></p>
+      </div>
+      <div class="table-actions">
+        <button type="button" class="btn" id="alertas-prev" hidden>Anterior</button>
+        <button type="button" class="btn" id="alertas-next" hidden>Próxima</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table data-table--compact-mobile" id="tabela-alertas-recentes">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Município</th>
+            <th>Macrorregião</th>
+            <th>Tipo</th>
+            <th>Gravidade</th>
+            <th class="col-num">Máx (°C)</th>
+            <th class="col-num">Desvio (°C)</th>
+            <th class="col-num">Chuva (mm)</th>
+            <th class="col-num">Vento (km/h)</th>
+            <th class="col-num">UV</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="msg-recentes-vazio" hidden></div>
   </section>
 </div>
-
-<section class="panel">
-  <h2 id="recentes-titulo">Alertas recentes</h2>
-  <p id="msg-recentes-vazio" hidden>Nenhum alerta encontrado no período e filtros selecionados.</p>
-  <div class="data-table">
-    <table id="tabela-recentes" hidden>
-      <thead>
-        <tr>
-          <th>Data</th><th>Município</th><th>Macrorregião</th><th>Tipo</th><th>Severidade</th>
-          <th class="col-num">Temp Máx (°C)</th><th class="col-num">Anomalia (°C)</th><th class="col-num">Precip (mm)</th>
-          <th class="col-num">Vento (km/h)</th><th class="col-num">UV Máx</th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-  </div>
-  <button type="button" id="btn-mais-recentes" class="btn-mais-alertas" hidden></button>
-</section>
 {{ end }}

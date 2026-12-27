@@ -1,9 +1,25 @@
 <!doctype html>
-<html lang="pt-br">
+<html lang="pt-BR">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{{ block "title" . }}Weather Analytics{{ end }}</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ .Title }}</title>
+    <meta name="description" content="{{ .Description }}" />
+    <link rel="canonical" href="{{ .Canonical }}" />
+    <link rel="icon" type="image/svg+xml" href="/static/api/favicon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Weather Analytics" />
+    <meta property="og:title" content="{{ .Title }}" />
+    <meta property="og:description" content="{{ .Description }}" />
+    <meta property="og:url" content="{{ .Canonical }}" />
+    <meta property="og:image" content="{{ .OGImage }}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{ .Title }}" />
+    <meta name="twitter:description" content="{{ .Description }}" />
+    <meta name="twitter:image" content="{{ .OGImage }}" />
     <script>
       (function () {
         try {
@@ -19,47 +35,35 @@
         } catch (e) {}
       })();
     </script>
+    {{- if .FontPreload }}
+    <link rel="preload" href="{{ .FontPreload }}" as="font" type="font/woff2" crossorigin />
+    {{- end }}
     {{- range .MainCSS }}
     <link rel="stylesheet" href="{{ . }}" />
     {{- end }}
   </head>
-  <body{{ if .Page }} data-page="{{ .Page }}"{{ end }}>
-    <nav class="site-nav" aria-label="Navegação principal">
+  <body{{ if .Page }} data-page="{{ .Page }}"{{ end }}{{ if .City }} data-city-name="{{ .City.Name }}" data-city-slug="{{ .City.Slug }}"{{ end }}>
+    <a class="skip-link" href="#conteudo">Ir para o conteúdo principal</a>
+    <header class="site-nav">
       <div class="site-nav__inner">
-        <a class="site-nav__brand" href="/">
-          <span class="brand-mark">{{ icon "sun-cloud" 18 }}</span>
-          <span>Weather Analytics</span>
-        </a>
-        <ul class="site-nav__links" id="navbar-links">
-          {{- $currentPage := .Page -}}
-          {{- range .Menu }}
-          {{- if .IsGroup }}
-          <li class="site-nav__has-sub">
-            <button type="button" class="site-nav__sub-toggle"
-                    aria-haspopup="true" aria-expanded="false">
-              {{ .Label }}<span class="site-nav__sub-caret" aria-hidden="true"></span>
-            </button>
-            <ul class="site-nav__sub">
-              {{- range .Children }}
-              <li>
-                <a href="{{ .Path }}"{{ if eq $currentPage .PageID }} aria-current="page"{{ end }}>{{ .MenuLabel }}</a>
-              </li>
-              {{- end }}
-            </ul>
-          </li>
-          {{- else }}
-          <li>
-            <a href="{{ .Page.Path }}"{{ if eq $currentPage .Page.PageID }} aria-current="page"{{ end }}>{{ .Page.MenuLabel }}</a>
-          </li>
-          {{- end }}
-          {{- end }}
-        </ul>
+        <a class="site-nav__brand" href="/">Weather Analytics</a>
+        <nav aria-label="Navegação principal">
+          <ul class="site-nav__links" id="navbar-links">
+            {{- $currentPage := .Page -}}
+            {{- range .Menu }}
+            {{- $isActive := or (eq $currentPage .Page.PageID) (and (eq $currentPage "cidade-detalhe") (eq .Page.PageID "cidades")) }}
+            <li>
+              <a href="{{ .Page.Path }}"{{ if .Page.Highlight }} class="site-nav__highlight"{{ end }}{{ if $isActive }} aria-current="page"{{ end }}>{{ .Page.MenuLabel }}</a>
+            </li>
+            {{- end }}
+          </ul>
+        </nav>
         <div class="site-nav__actions">
           <button type="button" class="theme-toggle" id="theme-toggle"
                   aria-pressed="false" aria-label="Alternar tema claro e escuro">
             <span class="theme-toggle__icon theme-toggle__icon--sun" aria-hidden="true">{{ icon "sun" 16 }}</span>
             <span class="theme-toggle__icon theme-toggle__icon--moon" aria-hidden="true">{{ icon "moon" 16 }}</span>
-            <span class="theme-toggle__label">Tema</span>
+            <span class="theme-toggle__label">Escuro</span>
           </button>
           <button type="button" class="site-nav__toggle" id="navbar-toggle"
                   aria-expanded="false" aria-controls="navbar-links" aria-label="Abrir menu">
@@ -67,40 +71,34 @@
           </button>
         </div>
       </div>
-    </nav>
-    <main>{{ block "content" . }}{{ end }}</main>
+    </header>
+
+    <main id="conteudo">{{ block "content" . }}{{ end }}</main>
+
     <footer class="site-footer">
-      <div class="site-footer__grid">
-        <div>
-          <h3 class="site-footer__title">Weather Analytics</h3>
-          <p class="site-footer__desc">
-            Painel de análise climática para Santa Catarina.
-            Dados de 295 municípios com atualização diária em lote.
-          </p>
+      <div class="site-footer__inner">
+        <div id="footer-closed-day">
+          <strong>Dados fechados diariamente.</strong>
+          O dia em andamento entra apenas após o fechamento na próxima carga.
+        </div>
+        <div id="footer-coverage">
+          <strong>Histórico estadual de 295 municípios.</strong>
+          Carregando situação de cobertura dos registros diários.
         </div>
         <div>
-          <h3 class="site-footer__title">Navegação</h3>
-          <ul class="site-footer__links">
-            <li><a href="/temperatura">Temperatura</a></li>
-            <li><a href="/precipitacao">Precipitação</a></li>
-            <li><a href="/alertas">Alertas</a></li>
-            <li><a href="/cidades">Cidades</a></li>
-            <li><a href="/relatorio-cidade">Relatório por cidade</a></li>
-          </ul>
+          <strong>Fonte de dados:</strong>
+          <a href="https://open-meteo.com/">Open-Meteo</a> sob licença
+          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+          (valores de modelo meteorológico, não de estação).
+          <strong>Código-fonte:</strong>
+          <a href="https://github.com/jeysel/weather-analytics/blob/main/LICENSE">licença MIT</a>.
+          <div class="site-footer__links">
+            <a href="/docs">API</a>
+            <a href="/metodologia">Metodologia</a>
+            <a href="https://jeysel.dev/cases/weather-analytics">Case</a>
+            <a href="mailto:contato@jeysel.dev">contato@jeysel.dev</a>
+          </div>
         </div>
-        <div>
-          <h3 class="site-footer__title">Contato</h3>
-          <ul class="site-footer__links">
-            <li><a href="mailto:contato@jeysel.dev">contato@jeysel.dev</a></li>
-            <li><a href="https://jeysel.dev">Desenvolvido por jeysel.dev</a></li>
-          </ul>
-        </div>
-      </div>
-      <div class="site-footer__bottom">
-        <p>
-          © 2026 Weather Analytics ·
-          <a href="https://github.com/jeysel/weather-analytics/blob/main/LICENSE">Código e dados sob licença aberta</a>.
-        </p>
       </div>
     </footer>
     <script type="module" src="{{ .MainJS }}"></script>

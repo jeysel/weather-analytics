@@ -182,3 +182,66 @@ func TestReadyCoalesces20ConcurrentCallsAndCaches(t *testing.T) {
 		t.Fatalf("esperado erro cacheado (2 chamadas), obtido %d", calls.Load())
 	}
 }
+
+func TestMaxClosedDateQueryAndCache(t *testing.T) {
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	var queries []string
+
+	cl := NewClient(config.Config{
+		GCPProject: "proj-test",
+		BQDataset:  "marts",
+		MetaTTL:    5 * time.Minute,
+	})
+	cl.nowFunc = func() time.Time { return now }
+	cl.metaQueryFn = func(_ context.Context, sql string) (*string, error) {
+		queries = append(queries, sql)
+		v := "2026-12-26"
+		return &v, nil
+	}
+
+	got, err := cl.MaxDate(context.Background(), "mart_climate__daily_facts")
+	if err != nil || got == nil || *got != "2026-12-26" {
+		t.Fatalf("MaxDate diário inesperado: val=%v err=%v", got, err)
+	}
+	if len(queries) != 1 || !containsSubstr(queries[0], ClosedDayWhereClause) {
+		t.Fatalf("esperado filtro de dia fechado na SQL diária, obtido: %v", queries)
+	}
+
+	// Segunda chamada dentro do TTL usa cache.
+	if _, err := cl.MaxDate(context.Background(), "mart_climate__daily_facts"); err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 1 {
+		t.Fatalf("esperado hit no cache TTL (1 query), obtido %d", len(queries))
+	}
+
+	// Após TTL, reexecuta.
+	now = now.Add(6 * time.Minute)
+	if _, err := cl.MaxDate(context.Background(), "mart_climate__daily_facts"); err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 2 {
+		t.Fatalf("esperado refresh após TTL (2 queries), obtido %d", len(queries))
+	}
+
+	// Outra tabela não aplica WHERE de _extracted_at.
+	if _, err := cl.MaxDate(context.Background(), "mart_climate__alerts"); err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 3 || containsSubstr(queries[2], ClosedDayWhereClause) {
+		t.Fatalf("tabela não diária não deve incluir filtro _extracted_at: %v", queries[2])
+	}
+}
+
+func containsSubstr(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && indexOf(s, sub) >= 0)
+}
+
+func indexOf(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}

@@ -89,15 +89,15 @@ func (s *Service) registerPrecipitacao(api huma.API) {
 		var rows []precipRankingBQRow
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT city_name, mesoregion,
-			       ROUND(SUM(precipitation_mm), 1)                  AS total_mm,
-			       COUNT(CASE WHEN precipitation_mm > 0 THEN 1 END) AS dias_chuva
+			       ROUND(SUM(precipitation_mm), 1)                                AS total_mm,
+			       COUNT(CASE WHEN precipitation_mm >= @rain_threshold THEN 1 END) AS dias_chuva
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			WHERE %s
 			  %s
 			GROUP BY city_name, mesoregion
 			ORDER BY total_mm DESC
 			LIMIT @limit
-		`, tbl, clause), mergeParams(map[string]any{"max_date": anchorDate, "days": int64(in.Days), "limit": limit}, mesoParams), &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days"), clause), mergeParams(map[string]any{"max_date": anchorDate, "days": int64(in.Days), "limit": limit, "rain_threshold": rainDayThresholdMM}, mesoParams), &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando ranking precipitação", err)
 		}
 		out := make([]PrecipRankingItem, 0, len(rows))
@@ -118,6 +118,7 @@ func (s *Service) registerPrecipitacao(api huma.API) {
 		Path:        "/api/v1/precipitacao/intensidade",
 		Summary:     "Distribuição por classe de intensidade de precipitação",
 		Tags:        []string{"precipitacao"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *mesoDaysInput) (*struct{ Body IntensidadeResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {
@@ -138,11 +139,11 @@ func (s *Service) registerPrecipitacao(api huma.API) {
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT precipitation_class, COUNT(*) AS qtd
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			WHERE %s
 			  %s
 			GROUP BY precipitation_class
 			ORDER BY qtd DESC
-		`, tbl, clause), mergeParams(map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, mesoParams), &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days"), clause), mergeParams(map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, mesoParams), &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando intensidade", err)
 		}
 		out := make([]IntensidadeRow, 0, len(rows))
@@ -161,6 +162,7 @@ func (s *Service) registerPrecipitacao(api huma.API) {
 		Path:        "/api/v1/precipitacao/heatmap-mesorregiao",
 		Summary:     "Precipitação média diária por mesorregião",
 		Tags:        []string{"precipitacao"},
+		Deprecated:  true,
 	}, func(ctx context.Context, in *daysOnly90Input) (*struct{ Body PrecipHeatmapResponse }, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {
@@ -177,9 +179,9 @@ func (s *Service) registerPrecipitacao(api huma.API) {
 		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
 			SELECT date, mesoregion, ROUND(precipitation_mm, 1) AS avg_precip
 			FROM %s
-			WHERE date >= DATE_SUB(@max_date, INTERVAL @days DAY)
+			WHERE %s
 			ORDER BY date
-		`, tbl), map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
+		`, tbl, dateWindowClause("date", "days")), map[string]any{"max_date": anchorDate, "days": int64(in.Days)}, &rows); err != nil {
 			return nil, huma.Error500InternalServerError("erro consultando heatmap precipitação", err)
 		}
 		out := make([]PrecipHeatmapRow, 0, len(rows))

@@ -108,7 +108,7 @@ resolver um item, trocar "PENDENTE" pela resposta e a data.
 | ID | Decisão | Recomendação | Bloqueia | Situação |
 |---|---|---|---|---|
 | D1 | Incluir `/precipitacao/heatmap-mesorregiao` agora? | Sim: o mart já terá a métrica | Implementação | **Implementada como recomendado** (2026-12-12) |
-| D2 | Se não houver economia medida, o ganho de organização basta? | Não: sem economia, arquivar com os números | Implementação | **PENDENTE** |
+| D2 | Se não houver economia medida, o ganho de organização basta? | Não: sem economia, arquivar com os números | Implementação | **PENDENTE** — **Dado novo (2026-12-27, Spec 044 / ADR-005):** após a simplificação para 5 páginas de dados, `mart_climate__mesoregion_daily` ficou sem tela consumidora no frontend (os 3 endpoints foram marcados como `deprecated` no OpenAPI). O modelo dbt permanece intacto até a decisão D2. |
 
 ### Verificações
 | ID | A VERIFICAR | Como resolver | Bloqueia | Situação |

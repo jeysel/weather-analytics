@@ -9,12 +9,16 @@ import (
 	"sync"
 
 	"cloud.google.com/go/bigquery"
+	"cloud.google.com/go/civil"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/jeysel/weather-analytics/api/internal/bq"
 )
 
 const (
+	APIVersion         = "1.2.0"
+	rainDayThresholdMM = 1.0
+
 	tableDaily     = "mart_climate__daily_facts"
 	tableMesoDaily = "mart_climate__mesoregion_daily"
 	tableSeasonal  = "mart_climate__seasonal"
@@ -24,8 +28,24 @@ const (
 	tableLocs      = "locations"
 )
 
+// NewHumaConfig devolve a configuração canônica do Huma v2 compartilhada entre
+// o servidor e os testes. CreateHooks = nil remove o campo $schema e o header
+// Link, evitando exposição de hostname interno (spec 037, opção A).
+func NewHumaConfig() huma.Config {
+	cfg := huma.DefaultConfig("Weather Analytics — API", APIVersion)
+	cfg.Info.Description = "Camada de serving do dashboard: páginas SSR (html/template) + endpoints JSON (/api/v1/*)."
+	cfg.CreateHooks = nil
+	return cfg
+}
+
+// dateWindowClause gera o predicado único de janela exata de N dias (spec 039):
+// devolve exatamente N dias terminando em @max_date (inclusive).
+func dateWindowClause(col, daysParam string) string {
+	return fmt.Sprintf("%s > DATE_SUB(@max_date, INTERVAL @%s DAY) AND %s <= @max_date", col, daysParam, col)
+}
+
 // Service concentra o acesso ao BigQuery e caches em memória de listas de referência
-// compartilhados pelos 13 domínios /api/v1/*.
+// compartilhados pelos domínios /api/v1/*.
 type Service struct {
 	bq bq.QueryRunner
 
@@ -34,6 +54,16 @@ type Service struct {
 	cidades      []string
 	hourlyCities []string
 	cidadesMeta  []CidadeMeta
+
+	homeMu       sync.Mutex
+	homeCacheKey string
+	homeCacheVal *HomeResumoResponse
+	homeInFlight *homeFlight
+
+	cidadeResumoCache anchorCache[CidadeResumoResponse]
+	diasSemChuvaCache anchorCache[DiasSemChuvaResponse]
+	extremosMunCache  anchorCache[ExtremosMunicipiosResponse]
+	extremosRecCache  anchorCache[ExtremosRecordesResponse]
 }
 
 // NewService instancia o serviço de handlers.
@@ -41,14 +71,17 @@ func NewService(runner bq.QueryRunner) *Service {
 	return &Service{bq: runner}
 }
 
-// RegisterAll registra todos os 13 domínios /api/v1/* no Huma v2.
+// RegisterAll registra todos os domínios /api/v1/* no Huma v2.
 func (s *Service) RegisterAll(api huma.API) {
 	s.registerRef(api)
+	s.registerHome(api)
 	s.registerTemperatura(api)
 	s.registerPrecipitacao(api)
 	s.registerAlertas(api)
 	s.registerHorario(api)
 	s.registerCidades(api)
+	s.registerCidadesResumoEDiasSemChuva(api)
+	s.registerExtremos(api)
 	s.registerComparativo(api)
 	s.registerRelatorioCidade(api)
 	s.registerRelatorioMensal(api)
@@ -134,17 +167,27 @@ func mergeParams(base map[string]any, extras ...map[string]any) map[string]any {
 	return out
 }
 
-func (s *Service) anchorDate(ctx context.Context, table string) (*string, any, error) {
-	anchor, err := s.bq.MaxDate(ctx, table)
+// closedAnchorDate retorna o último dia fechado da tabela diária (spec 039).
+// Todos os endpoints usam esta mesma âncora para garantir consistência.
+func (s *Service) closedAnchorDate(ctx context.Context) (*string, civil.Date, error) {
+	anchor, err := s.bq.MaxDate(ctx, tableDaily)
 	if err != nil {
-		return nil, nil, huma.Error500InternalServerError("erro consultando max_date", err)
+		return nil, civil.Date{}, huma.Error500InternalServerError("erro consultando max_date", err)
 	}
 	if anchor == nil {
-		return nil, nil, nil
+		return nil, civil.Date{}, nil
 	}
 	cd, err := bq.ParseCivilDate(*anchor)
 	if err != nil {
-		return nil, nil, huma.Error500InternalServerError("data âncora inválida", err)
+		return nil, civil.Date{}, huma.Error500InternalServerError("data âncora inválida", err)
+	}
+	return anchor, cd, nil
+}
+
+func (s *Service) anchorDate(ctx context.Context, _ string) (*string, any, error) {
+	anchor, cd, err := s.closedAnchorDate(ctx)
+	if err != nil || anchor == nil {
+		return nil, nil, err
 	}
 	return anchor, cd, nil
 }
@@ -166,7 +209,13 @@ type maxDateRow struct {
 	MaxDate bigquery.NullDate `bigquery:"max_date"`
 }
 
+// maxDateForHourly devolve o menor valor entre o dia fechado e a última data
+// horária disponível do município (spec 039).
 func (s *Service) maxDateForHourly(ctx context.Context, city string) (*string, any, error) {
+	closedStr, closedDate, err := s.closedAnchorDate(ctx)
+	if err != nil || closedStr == nil {
+		return nil, nil, err
+	}
 	tbl, err := s.bq.Tbl(tableHourly, false)
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("erro montando tabela", err)
@@ -174,8 +223,8 @@ func (s *Service) maxDateForHourly(ctx context.Context, city string) (*string, a
 	var rows []maxDateRow
 	if err := s.bq.QueryInto(
 		ctx,
-		fmt.Sprintf("SELECT MAX(date) AS max_date FROM %s WHERE city_name = @city", tbl),
-		map[string]any{"city": city},
+		fmt.Sprintf("SELECT MAX(date) AS max_date FROM %s WHERE city_name = @city AND date <= @closed_date", tbl),
+		map[string]any{"city": city, "closed_date": closedDate},
 		&rows,
 	); err != nil {
 		return nil, nil, huma.Error500InternalServerError("erro consultando max_date horário", err)
@@ -183,6 +232,10 @@ func (s *Service) maxDateForHourly(ctx context.Context, city string) (*string, a
 	if len(rows) == 0 || !rows[0].MaxDate.Valid {
 		return nil, nil, nil
 	}
-	str := rows[0].MaxDate.Date.String()
-	return &str, rows[0].MaxDate.Date, nil
+	dt := rows[0].MaxDate.Date
+	if dt.After(closedDate) {
+		dt = closedDate
+	}
+	str := dt.String()
+	return &str, dt, nil
 }

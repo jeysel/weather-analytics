@@ -25,7 +25,7 @@ func testStaticFS() fstest.MapFS {
 			Data: []byte(`body{}`),
 		},
 		"sc-municipios.geojson": &fstest.MapFile{
-			Data: []byte(`{"type":"FeatureCollection","features":[]}`),
+			Data: []byte(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Florianópolis"}},{"type":"Feature","properties":{"name":"Joinville"}},{"type":"Feature","properties":{"name":"Blumenau"}},{"type":"Feature","properties":{"name":"Chapecó"}},{"type":"Feature","properties":{"name":"Herval d'Oeste"}}]}`),
 		},
 	}
 }
@@ -94,84 +94,102 @@ func TestAllPageRoutesRender(t *testing.T) {
 	}
 }
 
-func TestRelatoriosSubmenuListsAllReportPages(t *testing.T) {
+func TestMenuHasSixItemsWithoutSubmenu(t *testing.T) {
 	menu := BuildMenu(Pages)
-	var group *MenuItem
-	for i := range menu {
-		if menu[i].IsGroup && menu[i].Label == "Relatórios" {
-			group = &menu[i]
-			break
+	if len(menu) != 6 {
+		t.Fatalf("esperados exatamente 6 itens no menu, obtido %d", len(menu))
+	}
+	wantLabels := []string{"Início", "Mapa", "Municípios", "Comparar", "Alertas", "Como foi feito"}
+	for i, item := range menu {
+		if item.IsGroup || len(item.Children) > 0 {
+			t.Fatalf("menu não deve ter submenu: %+v", item)
 		}
-	}
-	if group == nil {
-		t.Fatal("submenu Relatórios não encontrado")
-	}
-	got := make(map[string]bool)
-	for _, c := range group.Children {
-		got[c.PageID] = true
-	}
-	want := make(map[string]bool)
-	for _, p := range Pages {
-		if p.MenuGroup == "Relatórios" {
-			want[p.PageID] = true
-		}
-	}
-	if len(got) != len(want) {
-		t.Fatalf("divergência no submenu Relatórios: got=%v want=%v", got, want)
-	}
-	for k := range want {
-		if !got[k] {
-			t.Fatalf("página %s ausente no submenu Relatórios", k)
+		if item.Page.MenuLabel != wantLabels[i] {
+			t.Fatalf("item %d: esperado %q, obtido %q", i, wantLabels[i], item.Page.MenuLabel)
 		}
 	}
 }
 
-func TestLegacyAndConsolidatedRedirects308(t *testing.T) {
+func TestSimplifiedRedirects308NoChain(t *testing.T) {
 	h := newTestRouter(t)
 
-	expectedLegacy := map[string]string{
-		"/Temperatura":          "/temperatura",
-		"/Precipitacao":         "/precipitacao",
-		"/Alertas":              "/alertas",
-		"/Cidades":              "/cidades",
-		"/Comparativo":          "/comparativo",
-		"/Relatorio_por_Cidade": "/relatorio-cidade",
-		"/Horario":              "/horario",
+	cases := []struct {
+		from string
+		want string
+	}{
+		{"/temperatura", "/mapa?indicador=calor"},
+		{"/Temperatura?days=7&meso=Norte", "/mapa?days=7&indicador=calor&meso=Norte"},
+		{"/relatorio-extremos", "/mapa?indicador=calor"},
+		{"/precipitacao", "/mapa?indicador=chuva"},
+		{"/Precipitacao?dias=30", "/mapa?days=30&indicador=chuva"},
+		{"/relatorio-chuva-acumulada", "/mapa?indicador=chuva"},
+		{"/relatorio-macrorregiao", "/mapa#macrorregioes"},
+		{"/relatorio-macrorregiao?dias=90", "/mapa?days=90#macrorregioes"},
+		{"/horario", "/cidades/florianopolis?aba=hora"},
+		{"/Horario?city=Joinville&days=7", "/cidades/joinville?aba=hora&days=7"},
+		{"/relatorio-horario?city=Inexistente", "/cidades"},
+		{"/relatorio-mensal?cidades=Florianopolis", "/cidades/florianopolis?aba=mes"},
+		{"/relatorio-mensal?cidades=Inexistente", "/cidades"},
+		{"/relatorio-mensal", "/cidades"},
+		{"/relatorio-cidade?cidades=Florianopolis&inicio=2026-12-01&fim=2026-12-26", "/cidades/florianopolis?aba=dia&fim=2026-12-26&inicio=2026-12-01"},
+		{"/Relatorio_por_Cidade?cidades=Florianopolis,Joinville", "/comparativo?a=Florian%C3%B3polis&b=Joinville"},
+		{"/relatorio-cidade?cidades=Florianopolis,Joinville,Blumenau,Chapeco", "/comparativo?a=Florian%C3%B3polis&aviso=limite3&b=Joinville&c=Blumenau"},
+		{"/relatorio-cidade?cidades=Inexistente", "/cidades"},
+		{"/Alertas?days=7", "/alertas?days=7"},
+		{"/Cidades", "/cidades"},
+		{"/Comparativo", "/comparativo"},
 	}
 
-	for oldPath, newPath := range expectedLegacy {
-		req := httptest.NewRequest(http.MethodGet, oldPath, nil)
+	for _, tc := range cases {
+		t.Run(tc.from, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.from, nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusPermanentRedirect {
+				t.Fatalf("%s: esperado 308, obtido %d", tc.from, rec.Code)
+			}
+			if cc := rec.Header().Get("Cache-Control"); cc != "max-age=3600" {
+				t.Fatalf("%s: esperado Cache-Control max-age=3600, obtido %q", tc.from, cc)
+			}
+			got := rec.Header().Get("Location")
+			if got != tc.want {
+				t.Fatalf("%s: esperado Location=%q, obtido %q", tc.from, tc.want, got)
+			}
+			// Garante ausência de cadeia: o destino final responde 200 diretamente.
+			destPath := strings.SplitN(got, "#", 2)[0]
+			req2 := httptest.NewRequest(http.MethodGet, destPath, nil)
+			rec2 := httptest.NewRecorder()
+			h.ServeHTTP(rec2, req2)
+			if rec2.Code != http.StatusOK {
+				t.Fatalf("destino %s de %s retornou %d (possível cadeia de redirect)", destPath, tc.from, rec2.Code)
+			}
+		})
+	}
+}
+
+func TestNoInternalLinksToRedirectRoutes(t *testing.T) {
+	h := newTestRouter(t)
+	forbidden := []string{
+		`href="/temperatura`,
+		`href="/precipitacao`,
+		`href="/horario`,
+		`href="/relatorio-cidade`,
+		`href="/relatorio-mensal`,
+		`href="/relatorio-macrorregiao`,
+	}
+	routes := []string{"/", "/mapa", "/cidades", "/cidades/florianopolis", "/comparativo", "/alertas", "/como-foi-feito", "/metodologia"}
+	for _, rt := range routes {
+		req := httptest.NewRequest(http.MethodGet, rt, nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusPermanentRedirect {
-			t.Fatalf("%s: esperado 308, obtido %d", oldPath, rec.Code)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s retornou %d", rt, rec.Code)
 		}
-		if got := rec.Header().Get("Location"); got != newPath {
-			t.Fatalf("%s: esperado Location=%s, obtido %s", oldPath, newPath, got)
-		}
-	}
-
-	// Preserva query string
-	req := httptest.NewRequest(http.MethodGet, "/Relatorio_por_Cidade?cidades=Florianopolis&inicio=2026-01-01", nil)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusPermanentRedirect {
-		t.Fatalf("esperado 308, obtido %d", rec.Code)
-	}
-	wantLoc := "/relatorio-cidade?cidades=Florianopolis&inicio=2026-01-01"
-	if got := rec.Header().Get("Location"); got != wantLoc {
-		t.Fatalf("esperado Location=%s, obtido %s", wantLoc, got)
-	}
-
-	for oldPath, newPath := range ConsolidatedReportRedirects {
-		req := httptest.NewRequest(http.MethodGet, oldPath, nil)
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusPermanentRedirect {
-			t.Fatalf("%s: esperado 308, obtido %d", oldPath, rec.Code)
-		}
-		if got := rec.Header().Get("Location"); got != newPath {
-			t.Fatalf("%s: esperado Location=%s, obtido %s", oldPath, newPath, got)
+		body := rec.Body.String()
+		for _, f := range forbidden {
+			if strings.Contains(body, f) {
+				t.Errorf("página %s contém link interno para rota que redireciona: %s", rt, f)
+			}
 		}
 	}
 }
@@ -212,5 +230,120 @@ func TestReadyEndpointSuccessAndSanitizedError(t *testing.T) {
 	body := recFail.Body.String()
 	if strings.Contains(body, "my-secret-proj") || strings.Contains(body, "/app/secrets") {
 		t.Fatalf("resposta 503 vazou detalhes internos: %s", body)
+	}
+}
+
+func TestFontPreloadResolvedFromManifest(t *testing.T) {
+	fsWithFont := fstest.MapFS{
+		".vite/manifest.json": &fstest.MapFile{
+			Data: []byte(`{
+				"src/main.ts": {
+					"file": "assets/main-abc123.js",
+					"css": ["assets/main-abc123.css"],
+					"assets": [
+						"assets/archivo-latin-ext-wdth-normal-999.woff2",
+						"assets/archivo-vietnamese-wdth-normal-888.woff2",
+						"assets/archivo-latin-wdth-normal-777.woff2"
+					]
+				}
+			}`),
+		},
+		"assets/main-abc123.js":                      &fstest.MapFile{Data: []byte(`console.log(1);`)},
+		"assets/main-abc123.css":                     &fstest.MapFile{Data: []byte(`body{}`)},
+		"assets/archivo-latin-wdth-normal-777.woff2": &fstest.MapFile{Data: []byte(`woff2`)},
+		"sc-municipios.geojson":                      &fstest.MapFile{Data: []byte(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Florianópolis"}}]}`)},
+	}
+
+	assets, err := LoadMainEntry(fsWithFont)
+	if err != nil {
+		t.Fatalf("LoadMainEntry falhou: %v", err)
+	}
+	want := "/static/api/assets/archivo-latin-wdth-normal-777.woff2"
+	if assets.FontPreload != want {
+		t.Fatalf("esperado FontPreload=%q, obtido %q", want, assets.FontPreload)
+	}
+
+	r := chi.NewRouter()
+	renderer, err := NewRenderer(fsWithFont)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer.RegisterRoutes(r)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, `rel="preload" href="`+want+`" as="font" type="font/woff2" crossorigin`) {
+		t.Fatalf("tag de preload da fonte latina ausente no HTML: %s", body)
+	}
+	if strings.Contains(body, "latin-ext") {
+		t.Fatalf("não deve pré-carregar subset latin-ext no HTML")
+	}
+}
+
+func TestCidadeSlugRouteAnd404(t *testing.T) {
+	h := newTestRouter(t)
+
+	recOK := httptest.NewRecorder()
+	h.ServeHTTP(recOK, httptest.NewRequest(http.MethodGet, "/cidades/herval-d-oeste", nil))
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("esperado 200 para /cidades/herval-d-oeste, obtido %d", recOK.Code)
+	}
+	body := recOK.Body.String()
+	if !strings.Contains(body, "Herval d&#39;Oeste") && !strings.Contains(body, "Herval d'Oeste") {
+		t.Fatalf("título da página não contém nome do município")
+	}
+	if !strings.Contains(body, `https://weather.jeysel.dev/cidades/herval-d-oeste`) {
+		t.Fatalf("canonical do município ausente")
+	}
+
+	rec404 := httptest.NewRecorder()
+	h.ServeHTTP(rec404, httptest.NewRequest(http.MethodGet, "/cidades/cidade-inexistente", nil))
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("esperado 404 para slug desconhecido, obtido %d", rec404.Code)
+	}
+}
+
+func TestCustom404Page(t *testing.T) {
+	h := newTestRouter(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/rota-que-nao-existe", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("esperado status 404 real, obtido %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "Página não encontrada") || !strings.Contains(body, `id="busca-404"`) || !strings.Contains(body, `href="/"`) {
+		t.Fatalf("página 404 deve conter busca de município e link para Home")
+	}
+}
+
+func TestSEOEndpointsAndMetaTags(t *testing.T) {
+	h := newTestRouter(t)
+
+	recHome := httptest.NewRecorder()
+	h.ServeHTTP(recHome, httptest.NewRequest(http.MethodGet, "/", nil))
+	homeHTML := recHome.Body.String()
+	for _, want := range []string{
+		`lang="pt-BR"`,
+		`rel="canonical" href="https://weather.jeysel.dev/"`,
+		`property="og:image" content="https://weather.jeysel.dev/static/api/og-image.png"`,
+		`href="/static/api/favicon.svg"`,
+		`CC BY 4.0`,
+		`licença MIT`,
+	} {
+		if !strings.Contains(homeHTML, want) {
+			t.Errorf("Home HTML sem %q", want)
+		}
+	}
+
+	recMap := httptest.NewRecorder()
+	h.ServeHTTP(recMap, httptest.NewRequest(http.MethodGet, "/sitemap.xml", nil))
+	if recMap.Code != http.StatusOK || !strings.Contains(recMap.Body.String(), "https://weather.jeysel.dev/cidades/florianopolis") {
+		t.Fatalf("sitemap.xml inválido: %d %s", recMap.Code, recMap.Body.String())
+	}
+
+	recRob := httptest.NewRecorder()
+	h.ServeHTTP(recRob, httptest.NewRequest(http.MethodGet, "/robots.txt", nil))
+	if recRob.Code != http.StatusOK || !strings.Contains(recRob.Body.String(), "Sitemap: https://weather.jeysel.dev/sitemap.xml") {
+		t.Fatalf("robots.txt inválido: %d %s", recRob.Code, recRob.Body.String())
 	}
 }
