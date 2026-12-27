@@ -49,8 +49,8 @@ ficam fora deste repositório por segurança.
                             ▼
              ┌──────────────────────────────────────────┐
              │   Serving API Go 1.26 (api/ + web/)      │
-             │   10 páginas (html/template + ECharts)   │
-             │   + endpoints JSON /api/v1 (Chi + Huma)  │
+             │   12 páginas + /cidades/{slug} (ECharts) │
+             │   + 34 endpoints /api/v1 (Chi + Huma)    │
              └──────────────────────────────────────────┘
 ```
 
@@ -106,19 +106,22 @@ Rodado 1×/dia via `pipeline/run_pipeline.sh` (com `dbt-bigquery==1.9.1` / `dbt-
 
 ## Convenções da camada de serving (`api/` + `web/`)
 
-- **Âncora no dado real:** filtros de período ancoram em `MAX(date)` da tabela consultada (`api/internal/bq/client.go::MaxDate`), nunca em `CURRENT_DATE()`.
+- **Âncora no dia fechado:** a tabela diária usa como âncora o maior `date` em que `date < DATE(_extracted_at, 'America/Sao_Paulo')` (`api/internal/bq/client.go::MaxDate`), mantendo todos os endpoints limitados ao dia fechado (`date <= @max_date`) e janelas exatas de N dias (`date > DATE_SUB(@max_date, INTERVAL @days DAY) AND date <= @max_date`).
+- **Hora local:** as séries horárias (`America/Sao_Paulo`) são devolvidas sem sufixo `Z` e sem dupla subtração de fuso.
 - **Cache em processo:**
   - Client BigQuery: singleton lazy thread-safe (`sync.Mutex`) com `MaxBytesBilled` explícito.
   - Listas de referência (`/api/v1/ref/mesorregioes`, `/api/v1/ref/cidades`, `/api/v1/horario/cidades`, `/api/v1/cidades/lista`): cache em memória protegido por `sync.RWMutex`.
   - `MaxDate()` / `MinDate()`: cache em memória thread-safe com TTL configurável (`BIGQUERY_META_TTL_SECONDS`, padrão `300s`).
+  - `/api/v1/home/resumo`: cache em memória indexado pela data-âncora com coalescing de consultas simultâneas.
   - Demais queries analíticas: sem cache de aplicação, aproveitando o cache server-side de 24h do BigQuery para SQL parametrizado idêntico.
 - **Saúde:** `/health` não depende do BigQuery e é usado pelas probes de liveness e readiness. `/ready` executa `SELECT 1` no BigQuery, com cache de 60 s (sucesso) ou 15 s (falha), e serve só para diagnóstico (spec 032).
-- **Rotas e menu:** fonte única em `Pages` (`api/internal/web/pages.go`). URLs antigas do Streamlit e páginas consolidadas respondem `308` preservando a query string.
-- **Padrão visual e DataViz:**
-  - Ícones via biblioteca SVG interna (`api/internal/web/icons.go`, estilo Lucide, sem emojis de sistema e sem CDN externo).
-  - Tema unificado ECharts Light/Dark (`weather-light` / `weather-dark`) centralizado em `web/src/ui.ts`.
-  - Exportação CSV (UTF-8 com BOM) nas tabelas de relatório em `web/src/table.ts`.
-  - Observabilidade e sazonalidade expostas na Home via `/api/v1/ref/pipeline-health` e `/api/v1/temperatura/sazonal` (lê `mart_climate__seasonal`).
+- **Rotas, slugs e SEO:** fonte única do menu em `Pages` (`api/internal/web/pages.go`). Os 295 slugs de `/cidades/{slug}` são montados na inicialização a partir de `web/public/sc-municipios.geojson` embarcado, sem depender do BigQuery. URLs antigas respondem `308`; rotas ou slugs desconhecidos respondem `404` com página própria. O servidor expõe `/sitemap.xml`, `/robots.txt` e meta tags Open Graph usando `PUBLIC_BASE_URL` (padrão `https://weather.jeysel.dev`).
+- **Padrão visual e DataViz (ADR-004):**
+  - Sistema visual editorial em `web/src/tokens.css` e `web/src/style.css`, sem emojis e sem Material 3.
+  - Tipografia Archivo variável local (`@fontsource-variable/archivo`, SIL OFL 1.1) com preload do subconjunto latino resolvido pelo manifest do Vite.
+  - ECharts modular (`web/src/charts.ts`) com code splitting dinâmico por página (`web/src/main.ts`) e componentes reutilizáveis em `web/src/components/`.
+  - Formatação pt-BR centralizada em `web/src/format.ts` e exportação CSV (`;`, vírgula decimal, UTF-8 com BOM) em `web/src/components/table.ts`.
+  - Sazonalidade exposta na página `/metodologia` via `/api/v1/temperatura/sazonal` com período dinâmico (`first_date`, `last_date`, `days_count`).
 - **`generate_schema_name`:** macro em `dbt/macros/weather_utils.sql` materializa schemas exatamente como configurados (`staging`, `intermediate`, `marts`, `seeds`), sem prefixo do dataset base.
 - **`mesoregion`:** contém as 8 macrorregiões de Santa Catarina (crosswalk FECAM/SAS no seed `locations.csv`); o nome da coluna é preservado por compatibilidade histórica.
 
@@ -134,26 +137,11 @@ Rodado 1×/dia via `pipeline/run_pipeline.sh` (com `dbt-bigquery==1.9.1` / `dbt-
 - [`docs/adr/001-hardening-ingestao-e-modelagem-dbt.md`](../adr/001-hardening-ingestao-e-modelagem-dbt.md)
 - [`docs/adr/002-consolidacao-dashboard-e-melhorias-dataviz.md`](../adr/002-consolidacao-dashboard-e-melhorias-dataviz.md)
 - [`docs/adr/003-migracao-ingestao-e-api-para-go.md`](../adr/003-migracao-ingestao-e-api-para-go.md)
+- [`docs/adr/004-sistema-visual-editorial-e-troca-m3.md`](../adr/004-sistema-visual-editorial-e-troca-m3.md)
 
 ## Conferência em produção (qualquer agente ou script)
 
-Pedido automático aos sites em produção (`curl`, Python, script solto) segue três regras:
+Ao conferir o ambiente publicado por script ou linha de comando:
 
-- **User-agent `AceiteProducao/1.0`**, sempre. `python-requests`, `curl/7` e user-agent vazio são recusados pelo nginx com 444.
-- **Um pedido por vez, com pelo menos 2 s entre eles.**
-- **Recebeu 403, 429 ou 444: parar e avisar o dono.** Não insistir nem trocar para user-agent de navegador: o bloqueio vale para a rede inteira do dono, inclusive o painel.
-
-```python
-import time, requests
-s = requests.Session()
-s.headers["User-Agent"] = "AceiteProducao/1.0"
-for url in urls:
-    r = s.get(url, timeout=15)
-    if r.status_code in (403, 429, 444):
-        break
-    time.sleep(2)
-```
-
-Com `curl`: `curl -s -A 'AceiteProducao/1.0' --max-time 15 https://weather.jeysel.dev/` e `sleep 2` entre pedidos.
-
-Motivo: em 26/12/2026, 10 pedidos seguidos com `python-requests` bloquearam o IP do dono no fail2ban (`~/dev/infra/docs/audits/2026-12-26-fail2ban-visitantes.md`).
+- Faça **um pedido por vez**, com pausa de pelo menos **2 segundos** entre eles.
+- Em caso de recusa (ex.: HTTP 403 ou 429) ou erro inesperado de acesso, **pare imediatamente** e avise o mantenedor, sem insistir com novas tentativas.

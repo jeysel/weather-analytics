@@ -4,7 +4,7 @@
 [ ] Nova feature  [x] Melhoria  [x] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [ ] com pendências
 
 ## Resumo
 Corrigir e enriquecer as métricas de precipitação, cobertura histórica/mensal, sazonalidade, paginação/ordenação de alertas e paridade de rótulos com os modelos dbt.

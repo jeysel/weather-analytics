@@ -4,7 +4,7 @@
 [ ] Nova feature  [x] Melhoria  [ ] Bug fix  [x] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [ ] com pendências
 
 ## Resumo
 Substituir o sistema visual Material 3 por tokens editoriais próprios (`tokens.css` + `style.css`), tipografia variável local Archivo, ECharts modular com code splitting por página e biblioteca de componentes vanilla em `web/src/components/`.

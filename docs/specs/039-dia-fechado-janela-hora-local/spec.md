@@ -4,7 +4,7 @@
 [ ] Nova feature  [x] Melhoria  [x] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [ ] com pendências
 
 ## Resumo
 Garantir que todos os endpoints da API ancorem no último dia fechado (excluindo o dia em andamento), apliquem janelas de exatamente `N` dias e exponham horários sem dupla conversão de fuso.

@@ -842,8 +842,13 @@ h3 {
   color: var(--dark-band-text);
 }
 
-.dark-band a {
+.dark-band a:not(.btn--light) {
   color: var(--dark-band-text);
+}
+
+.dark-band a.btn--light,
+.dark-band a.btn--light:hover {
+  color: var(--dark-band-bg);
 }
 
 .dark-band__inner {

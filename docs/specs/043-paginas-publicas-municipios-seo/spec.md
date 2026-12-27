@@ -4,7 +4,7 @@
 [x] Nova feature  [x] Melhoria  [ ] Bug fix  [x] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [x] com pendências
 
 ## Resumo
 Refazer todas as páginas públicas do Weather Analytics seguindo o contrato visual da Home, adicionar rotas `/cidades/{slug}`, `/como-foi-feito`, `/metodologia`, página 404 real, SEO completo (`/sitemap.xml`, `/robots.txt`, Open Graph) e novo rodapé.
@@ -52,3 +52,7 @@ Refazer todas as páginas públicas do Weather Analytics seguindo o contrato vis
 
 ## Fora do escopo
 - Alterar `deploy/` ou configurações de proxy/Ingress.
+
+## Pendências
+- [ ] **PENDENTE:** conferir todas as páginas em staging com dados reais do BigQuery e substituir `docs/images/home-weather.png` pela captura real (nunca gerar a captura do README com fixture).
+- [ ] **PENDENTE:** incluir `cd web && npm test` no workflow de CI quando ajustes em `.github/workflows/` entrarem em escopo.

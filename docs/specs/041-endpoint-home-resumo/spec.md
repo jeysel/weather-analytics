@@ -4,7 +4,7 @@
 [x] Nova feature  [ ] Melhoria  [ ] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [ ] com pendências
 
 ## Resumo
 Criar `GET /api/v1/home/resumo` comparando os últimos 7 dias fechados de Santa Catarina com a mesma semana calendário dos anos anteriores, com manchete determinística e cache por data-âncora.
