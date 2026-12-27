@@ -1,42 +1,46 @@
 {{ define "content" }}
 <div class="page-main">
-  <div id="home-state" hidden></div>
+  <div id="home-state" class="section" hidden></div>
 
-  <section id="home-hero" class="hero-grid">
+  <section class="hero-grid" aria-labelledby="home-titulo">
     <div class="hero-copy">
       <p class="meta-line" id="home-periodo">Santa Catarina</p>
-      <h1 id="home-titulo">Carregando panorama da semana…</h1>
-      <p class="lead" id="home-texto">Comparando os últimos sete dias fechados com a mesma semana dos anos anteriores.</p>
+      <h1 id="home-titulo">Carregando resumo da semana</h1>
+      <p class="lead" id="home-texto">Comparando os últimos sete dias fechados com os anos anteriores.</p>
 
-      <div class="filter-field" style="margin-top: 4px">
+      <div class="filter-field">
         <label for="home-busca">Veja o seu município</label>
-        <input id="home-busca" class="input input--search" list="home-municipios-list" placeholder="Digite o nome" autocomplete="off" />
-        <datalist id="home-municipios-list">
-          {{- range .Cities }}
-          <option value="{{ .Name }}"></option>
-          {{- end }}
-        </datalist>
+        <input class="input" type="search" id="home-busca" list="home-municipios-list"
+               placeholder="Digite o nome" autocomplete="off" />
+        <datalist id="home-municipios-list"></datalist>
       </div>
 
-      <div id="home-spotlight" class="city-spotlight" aria-live="polite" hidden>
+      <div class="city-spotlight" id="home-spotlight" hidden>
         <div>
           <div class="city-spotlight__name"><a id="spot-nome" href="/cidades"></a></div>
           <div class="caption" id="spot-macro"></div>
         </div>
         <dl class="kv-list">
-          <dt>Máxima média da semana</dt><dd><strong id="spot-max">—</strong></dd>
-          <dt id="spot-tipica-label">Mesma semana, anos anteriores</dt><dd id="spot-tipica">—</dd>
-          <dt id="spot-ultimo-label">Máxima no último dia</dt><dd id="spot-ultimo">—</dd>
-          <dt>Chuva na semana</dt><dd id="spot-chuva">—</dd>
+          <dt>Média das máximas da semana</dt>
+          <dd id="spot-max">—</dd>
+          <dt id="spot-tipica-label">Mesma semana nos anos anteriores</dt>
+          <dd id="spot-tipica">—</dd>
+          <dt id="spot-pico-max-label">Maior temperatura da semana</dt>
+          <dd id="spot-pico-max">—</dd>
+          <dt id="spot-pico-min-label">Menor temperatura da semana</dt>
+          <dd id="spot-pico-min">—</dd>
+          <dt>Chuva acumulada na semana</dt>
+          <dd id="spot-chuva">—</dd>
         </dl>
       </div>
     </div>
 
     <div class="hero-visual">
       <div class="tabs tabs--compact" role="group" aria-label="Indicador do mapa" id="home-map-tabs">
-        <button type="button" class="tab-btn" data-metric="temp_max_media" aria-pressed="true">Máxima média</button>
-        <button type="button" class="tab-btn" data-metric="diferenca_temp_max" aria-pressed="false" id="home-tab-diff">Diferença histórica</button>
-        <button type="button" class="tab-btn" data-metric="precip_semana" aria-pressed="false">Chuva</button>
+        <button type="button" class="tab-btn" data-metric="temp_max_abs" aria-pressed="true">Pico de calor</button>
+        <button type="button" class="tab-btn" data-metric="temp_max_media" aria-pressed="false">Média das máximas</button>
+        <button type="button" class="tab-btn" data-metric="diferenca_temp_max" aria-pressed="false" id="home-tab-diff">Diferença para os anos anteriores</button>
+        <button type="button" class="tab-btn" data-metric="precip_semana" aria-pressed="false">Chuva acumulada</button>
       </div>
       <div id="home-mapa" class="chart-box chart-box--map"></div>
       <div id="home-mapa-legenda" class="chart-legend"></div>
@@ -47,14 +51,14 @@
 
   <section class="section two-col">
     <div class="two-col__wide">
-      <h2 id="home-serie-titulo">Máxima média diária nos últimos 30 dias</h2>
-      <p class="meta-line" style="margin: 6px 0 16px" id="home-serie-sub">Máxima média do estado por dia, em °C</p>
+      <h2 id="home-serie-titulo">Média das máximas diárias nos últimos 30 dias</h2>
+      <p class="meta-line" style="margin: 6px 0 16px" id="home-serie-sub">Média das máximas do estado por dia, em °C · <a href="/metodologia">Como calculamos</a></p>
       <div id="home-serie-chart" class="chart-box"></div>
       <div id="home-serie-legenda" class="chart-legend"></div>
     </div>
 
     <div class="two-col__narrow">
-      <h2 id="home-macro-titulo">Máxima média da semana por macrorregião</h2>
+      <h2 id="home-macro-titulo">Média das máximas da semana por macrorregião</h2>
       <p class="meta-line" style="margin: 6px 0 16px" id="home-macro-sub">Comparação da semana atual com os anos anteriores, em °C</p>
       <div id="home-macro-dots"></div>
     </div>
@@ -68,8 +72,8 @@
         <h2>Do requisito à tela, com registro de cada passo</h2>
         <p class="dark-band__lead">
           Especificação e revisão de Jeysel Pacheco Bastos, com implementação por agentes de IA.
-          Cada mudança nasce em uma spec numerada. A spec 028, por exemplo, criou o modelo
-          que hoje alimenta a tendência por macrorregião.
+          Cada mudança nasce em uma spec numerada. A spec 029, por exemplo, criou o resumo
+          sazonal pré-calculado que hoje alimenta a tabela de estações em Metodologia.
         </p>
       </div>
       <div class="dark-band__actions">
@@ -81,19 +85,19 @@
     <ol class="process-steps">
       <li>
         <div class="process-steps__title">Requisito</div>
-        <div class="process-steps__desc">Spec 028, REQ-1: ao executar o dbt, materializar uma linha por data e macrorregião.</div>
+        <div class="process-steps__desc">Spec 029, REQ-1: ao executar o dbt, materializar mart_climate__seasonal com uma linha por estação.</div>
       </li>
       <li>
         <div class="process-steps__title">Modelo dbt</div>
-        <div class="process-steps__desc">mart_climate__mesoregion_daily, com 8 linhas por dia em vez de 295.</div>
+        <div class="process-steps__desc">mart_climate__seasonal calcula as médias por estação uma vez por carga, em até 4 linhas.</div>
       </li>
       <li>
         <div class="process-steps__title">API em Go</div>
-        <div class="process-steps__desc">/api/v1/temperatura/tendencia-mesorregiao lê o modelo dedicado mantendo o contrato.</div>
+        <div class="process-steps__desc">/api/v1/temperatura/sazonal lê apenas o mart sazonal e devolve o período efetivo.</div>
       </li>
       <li>
         <div class="process-steps__title">Tela</div>
-        <div class="process-steps__desc">Tendência diária por macrorregião com destaque individual na página Temperatura.</div>
+        <div class="process-steps__desc">Tabela de sazonalidade em Santa Catarina na página Metodologia.</div>
       </li>
     </ol>
   </div>

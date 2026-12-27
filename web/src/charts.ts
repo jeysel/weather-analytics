@@ -1,14 +1,12 @@
 // Wrapper modular do ECharts (tree-shaking) + tema editorial claro/escuro + acessibilidade (spec 042).
 
 import * as echarts from "echarts/core";
-import { BarChart, HeatmapChart, LineChart, MapChart, ScatterChart } from "echarts/charts";
+import { BarChart, LineChart, MapChart } from "echarts/charts";
 import {
-  AxisPointerComponent,
   GridComponent,
   LegendComponent,
-  TitleComponent,
   TooltipComponent,
-  VisualMapComponent,
+  VisualMapPiecewiseComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { ECBasicOption } from "echarts/types/dist/shared";
@@ -18,15 +16,11 @@ import { getTheme, onThemeChange, type Theme } from "./theme";
 echarts.use([
   BarChart,
   LineChart,
-  HeatmapChart,
-  ScatterChart,
   MapChart,
-  TitleComponent,
   TooltipComponent,
   GridComponent,
   LegendComponent,
-  VisualMapComponent,
-  AxisPointerComponent,
+  VisualMapPiecewiseComponent,
   CanvasRenderer,
 ]);
 

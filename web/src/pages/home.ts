@@ -1,4 +1,4 @@
-// Página Home ("/") — contrato visual editorial alimentado por /api/v1/home/resumo (specs 041, 043).
+// Página Início ("/") — período + pico na mesma coluna, mapa 4 abas e faixa histórica (specs 041, 044).
 
 import { bindCityDatalistSearch } from "../components/city-search";
 import { renderDotComparison } from "../components/dot-comparison";
@@ -23,6 +23,13 @@ interface HomeMetrica {
   diferenca_pct?: number | null;
 }
 
+interface HomePico {
+  valor: number | null;
+  municipio: string;
+  slug: string;
+  data?: string | null;
+}
+
 interface HomeMunicipio {
   nome: string;
   slug: string;
@@ -32,6 +39,10 @@ interface HomeMunicipio {
   diferenca_temp_max: number | null;
   temp_max_ultimo_dia: number | null;
   precip_semana: number | null;
+  temp_max_abs?: number | null;
+  temp_max_abs_data?: string | null;
+  temp_min_abs?: number | null;
+  temp_min_abs_data?: string | null;
 }
 
 interface HomeMacro {
@@ -53,12 +64,18 @@ interface HomeResumo {
     temp_min_media: HomeMetrica;
     precip_media: HomeMetrica;
   };
+  picos?: {
+    calor?: HomePico | null;
+    frio?: HomePico | null;
+    chuva_acumulada?: HomePico | null;
+    chuva_dia?: HomePico | null;
+  };
   municipios: HomeMunicipio[];
   macrorregioes: HomeMacro[];
   serie: HistoryBandPoint[];
 }
 
-type HomeMetricKey = "temp_max_media" | "diferenca_temp_max" | "precip_semana";
+type HomeMetricKey = "temp_max_abs" | "temp_max_media" | "diferenca_temp_max" | "precip_semana";
 
 function anosRangeLabel(anos: number[]): string {
   if (anos.length === 0) return "anos anteriores";
@@ -66,11 +83,16 @@ function anosRangeLabel(anos: number[]): string {
   return `${anos[0]} a ${anos[anos.length - 1]}`;
 }
 
+function metricValue(m: HomeMunicipio, key: HomeMetricKey): number | null {
+  if (key === "temp_max_abs") return m.temp_max_abs ?? m.temp_max_ultimo_dia ?? m.temp_max_media;
+  return m[key];
+}
+
 function mapPiecesFor(
   metric: HomeMetricKey,
   municipios: HomeMunicipio[],
 ): { pieces: MapPiece[]; unit: string; signed: boolean } {
-  const vals = municipios.map((m) => m[metric]);
+  const vals = municipios.map((m) => metricValue(m, metric));
   if (metric === "precip_semana") {
     return {
       unit: "mm",
@@ -95,7 +117,7 @@ function mapPiecesFor(
 export function initHome(): void {
   const stateEl = document.getElementById("home-state");
   let dataCache: HomeResumo | null = null;
-  let activeMetric: HomeMetricKey = "temp_max_media";
+  let activeMetric: HomeMetricKey = "temp_max_abs";
   let selectedCity: HomeMunicipio | null = null;
 
   const setText = (id: string, text: string) => {
@@ -103,7 +125,7 @@ export function initHome(): void {
     if (el !== null) el.textContent = text;
   };
 
-  const renderSpotlight = (city: HomeMunicipio | null, periodoFim: string | null, anosTxt: string) => {
+  const renderSpotlight = (city: HomeMunicipio | null, anosTxt: string) => {
     const box = document.getElementById("home-spotlight");
     if (box === null) return;
     if (city === null) {
@@ -120,8 +142,14 @@ export function initHome(): void {
     setText("spot-max", `${fmt1(city.temp_max_media)}\u00A0°C`);
     setText("spot-tipica-label", `Mesma semana, ${anosTxt}`);
     setText("spot-tipica", city.temp_max_tipica !== null ? `${fmt1(city.temp_max_tipica)}\u00A0°C` : "Sem histórico");
-    setText("spot-ultimo-label", periodoFim ? `Máxima em ${formatarDiaMesISO(periodoFim)}` : "Máxima no último dia");
-    setText("spot-ultimo", `${fmt1(city.temp_max_ultimo_dia)}\u00A0°C`);
+
+    const maxAbs = city.temp_max_abs ?? city.temp_max_ultimo_dia;
+    const maxAbsData = city.temp_max_abs_data ? ` (${formatarDiaMesISO(city.temp_max_abs_data)})` : "";
+    setText("spot-pico-max", `${fmt1(maxAbs)}\u00A0°C${maxAbsData}`);
+
+    const minAbs = city.temp_min_abs ?? null;
+    const minAbsData = city.temp_min_abs_data ? ` (${formatarDiaMesISO(city.temp_min_abs_data)})` : "";
+    setText("spot-pico-min", minAbs !== null ? `${fmt1(minAbs)}\u00A0°C${minAbsData}` : "—");
     setText("spot-chuva", `${fmt1(city.precip_semana)}\u00A0mm`);
   };
 
@@ -137,16 +165,22 @@ export function initHome(): void {
       pieces: cfg.pieces,
       selectedCity: selectedCity?.nome ?? null,
       ariaLabel: "Mapa dos 295 municípios de Santa Catarina pelo indicador selecionado",
-      data: dataCache.municipios.map((m) => ({
-        name: m.nome,
-        value: m[activeMetric],
-        extra: m.macrorregiao,
-      })),
+      data: dataCache.municipios.map((m) => {
+        const extraParts = [m.macrorregiao];
+        if (activeMetric === "temp_max_abs" && m.temp_max_abs_data) {
+          extraParts.push(`em ${formatarDiaMesISO(m.temp_max_abs_data)}`);
+        }
+        return {
+          name: m.nome,
+          value: metricValue(m, activeMetric),
+          extra: extraParts.filter(Boolean).join(" · "),
+        };
+      }),
       onSelectCity: (cityName) => {
         const found = dataCache?.municipios.find((m) => m.nome === cityName) ?? null;
         if (found !== null) {
           selectedCity = found;
-          renderSpotlight(found, dataCache?.periodo?.fim ?? null, anosTxt);
+          renderSpotlight(found, anosTxt);
           redrawMap();
         }
       },
@@ -168,21 +202,21 @@ export function initHome(): void {
 
     const diffTab = document.getElementById("home-tab-diff") as HTMLButtonElement | null;
     if (diffTab !== null) {
-      diffTab.textContent = hasHist ? `Diferença para ${anosTxt}` : "Diferença histórica";
+      diffTab.textContent = hasHist ? `Diferença para ${anosTxt}` : "Diferença para os anos anteriores";
       diffTab.hidden = !hasHist;
       if (!hasHist && activeMetric === "diferenca_temp_max") {
-        activeMetric = "temp_max_media";
+        activeMetric = "temp_max_abs";
       }
     }
 
-    // Seleciona destaque inicial (município mais quente da semana ou Florianópolis)
     if (selectedCity === null && d.municipios.length > 0) {
-      const sorted = [...d.municipios].sort((a, b) => (b.temp_max_media ?? -999) - (a.temp_max_media ?? -999));
+      const sorted = [...d.municipios].sort(
+        (a, b) => (metricValue(b, "temp_max_abs") ?? -999) - (metricValue(a, "temp_max_abs") ?? -999),
+      );
       selectedCity = sorted[0] ?? null;
     }
-    renderSpotlight(selectedCity, d.periodo?.fim ?? null, anosTxt);
+    renderSpotlight(selectedCity, anosTxt);
 
-    // Busca de município
     const input = document.getElementById("home-busca") as HTMLInputElement | null;
     const dl = document.getElementById("home-municipios-list") as HTMLDataListElement | null;
     if (input !== null && dl !== null && d.municipios.length > 0) {
@@ -194,7 +228,7 @@ export function initHome(): void {
           const found = d.municipios.find((m) => m.nome === cityName) ?? null;
           if (found !== null) {
             selectedCity = found;
-            renderSpotlight(found, d.periodo?.fim ?? null, anosTxt);
+            renderSpotlight(found, anosTxt);
             redrawMap();
           }
         },
@@ -203,25 +237,51 @@ export function initHome(): void {
 
     redrawMap();
 
-    // 3 indicadores estaduais comparados
+    const pCalor = d.picos?.calor;
+    const pFrio = d.picos?.frio;
+    const pChuvaAcum = d.picos?.chuva_acumulada;
+    const pChuvaDia = d.picos?.chuva_dia;
+
     const kpis: MetricComparisonItem[] = [
       {
-        label: "Máxima média",
+        label: "Média das máximas",
         value: `${fmt1(d.estado.temp_max_media.atual)}\u00A0°C`,
         delta: d.estado.temp_max_media.diferenca !== null ? `${fmtSigned(d.estado.temp_max_media.diferenca)}\u00A0°C` : undefined,
         deltaTone: (d.estado.temp_max_media.diferenca ?? 0) > 0 ? "hot" : (d.estado.temp_max_media.diferenca ?? 0) < 0 ? "cold" : "neutral",
         subtext: hasHist && d.estado.temp_max_media.tipico !== null
           ? `${fmt1(d.estado.temp_max_media.tipico)}\u00A0°C na mesma semana, ${anosTxt}`
-          : "Sem base histórica suficiente para comparação",
+          : "Sem histórico suficiente para comparação",
+        peak: pCalor && pCalor.valor !== null
+          ? {
+              heading: "Pico da semana",
+              primary: {
+                value: `${fmt1(pCalor.valor)}\u00A0°C`,
+                cityName: pCalor.municipio,
+                cityHref: `/cidades/${pCalor.slug}`,
+                date: pCalor.data ? formatarDiaMesISO(pCalor.data) : undefined,
+              },
+            }
+          : undefined,
       },
       {
-        label: "Mínima média",
+        label: "Média das mínimas",
         value: `${fmt1(d.estado.temp_min_media.atual)}\u00A0°C`,
         delta: d.estado.temp_min_media.diferenca !== null ? `${fmtSigned(d.estado.temp_min_media.diferenca)}\u00A0°C` : undefined,
         deltaTone: (d.estado.temp_min_media.diferenca ?? 0) > 0 ? "hot" : (d.estado.temp_min_media.diferenca ?? 0) < 0 ? "cold" : "neutral",
         subtext: hasHist && d.estado.temp_min_media.tipico !== null
           ? `${fmt1(d.estado.temp_min_media.tipico)}\u00A0°C na mesma semana, ${anosTxt}`
-          : "Sem base histórica suficiente para comparação",
+          : "Sem histórico suficiente para comparação",
+        peak: pFrio && pFrio.valor !== null
+          ? {
+              heading: "Pico da semana",
+              primary: {
+                value: `${fmt1(pFrio.valor)}\u00A0°C`,
+                cityName: pFrio.municipio,
+                cityHref: `/cidades/${pFrio.slug}`,
+                date: pFrio.data ? formatarDiaMesISO(pFrio.data) : undefined,
+              },
+            }
+          : undefined,
       },
       {
         label: "Chuva acumulada, média por município",
@@ -232,13 +292,33 @@ export function initHome(): void {
         deltaTone: "rain",
         subtext: hasHist && d.estado.precip_media.tipico !== null
           ? `${fmt1(d.estado.precip_media.tipico)}\u00A0mm na mesma semana, ${anosTxt}`
-          : "Sem base histórica suficiente para comparação",
+          : "Sem histórico suficiente para comparação",
+        peak: pChuvaAcum && pChuvaAcum.valor !== null
+          ? {
+              heading: "Pico da semana",
+              primary: {
+                prefix: "Acumulado",
+                value: `${fmt1(pChuvaAcum.valor)}\u00A0mm`,
+                cityName: pChuvaAcum.municipio,
+                cityHref: `/cidades/${pChuvaAcum.slug}`,
+              },
+              secondary: pChuvaDia && pChuvaDia.valor !== null && pChuvaDia.valor > 0
+                ? {
+                    prefix: "Em um dia",
+                    value: `${fmt1(pChuvaDia.valor)}\u00A0mm`,
+                    cityName: pChuvaDia.municipio,
+                    cityHref: `/cidades/${pChuvaDia.slug}`,
+                    date: pChuvaDia.data ? formatarDiaMesISO(pChuvaDia.data) : undefined,
+                  }
+                : undefined,
+            }
+          : undefined,
       },
     ];
     renderMetricStrip(document.getElementById("home-kpis"), kpis);
 
     // Série 30 dias com faixa histórica
-    setText("home-serie-titulo", d.subtitulo_serie);
+    setText("home-serie-titulo", d.subtitulo_serie.replace("Máxima média", "Média das máximas"));
     renderHistoryBand("home-serie-chart", d.serie, anosTxt);
     const serieLeg = document.getElementById("home-serie-legenda");
     if (serieLeg !== null) {
@@ -252,12 +332,12 @@ export function initHome(): void {
     }
 
     // Macrorregiões (dumbbell)
-    setText("home-macro-titulo", d.subtitulo_macrorregioes);
+    setText("home-macro-titulo", d.subtitulo_macrorregioes.replace("Máxima média", "Média das máximas"));
     setText(
       "home-macro-sub",
       hasHist
-        ? `Máxima média da semana, em °C: ${anosTxt} (cinza) e atual (destaque)`
-        : "Máxima média da semana por macrorregião, em °C",
+        ? `Média das máximas da semana, em °C: ${anosTxt} (cinza) e atual (destaque)`
+        : "Média das máximas da semana por macrorregião, em °C",
     );
     renderDotComparison(
       document.getElementById("home-macro-dots"),
@@ -271,7 +351,6 @@ export function initHome(): void {
     );
   };
 
-  // Tabs do mapa
   const mapTabs = document.querySelectorAll<HTMLButtonElement>("#home-map-tabs .tab-btn");
   for (const btn of mapTabs) {
     btn.addEventListener("click", () => {

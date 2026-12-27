@@ -3,80 +3,166 @@
   <section class="page-header">
     <p class="meta-line" id="cidade-meta-linha">Município de Santa Catarina</p>
     <h1>{{ if .City }}{{ .City.Name }}{{ else }}Município{{ end }}</h1>
-    <p class="lead" id="cidade-subtitulo">Semana atual comparada aos anos anteriores, série diária de temperatura, chuva, vento, UV e alertas.</p>
+    <p class="lead" id="cidade-subtitulo">Resumo semanal, extremos, histórico mês a mês, série diária e dados horários em hora local.</p>
     <div class="table-actions" style="margin-top: 8px">
       <a class="btn" id="link-cidade-comparar" href="/comparativo">Comparar com outros municípios</a>
       <a class="btn" href="/mapa">Ver no mapa estadual</a>
     </div>
   </section>
 
-  <div id="cidade-state" class="section" hidden></div>
-
   <section class="section">
-    <h2>Semana atual comparada ao típico</h2>
-    <div id="cidade-semana-kpis" class="kpi-strip" style="margin-top: 12px"></div>
-  </section>
-
-  <div class="filter-bar">
-    <div class="filter-field">
-      <label>Janela da série diária</label>
-      <div id="cidade-periodo"></div>
-    </div>
-  </div>
-
-  <section class="section">
-    <div class="tabs" role="tablist" aria-label="Indicadores do município">
-      <button type="button" class="tab-btn" role="tab" data-tab="temp" aria-selected="true">Temperatura</button>
-      <button type="button" class="tab-btn" role="tab" data-tab="chuva" aria-selected="false">Chuva</button>
-      <button type="button" class="tab-btn" role="tab" data-tab="vento-uv" aria-selected="false">Vento e UV</button>
-      <button type="button" class="tab-btn" role="tab" data-tab="alertas" aria-selected="false">Alertas</button>
+    <div class="tabs" role="tablist" aria-label="Visões do município">
+      <button type="button" class="tab-btn" role="tab" data-tab="resumo" aria-selected="true">Resumo</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="mes" aria-selected="false">Mês a mês</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="dia" aria-selected="false">Dia a dia</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="hora" aria-selected="false">Hora a hora</button>
     </div>
 
-    <div id="tab-temp" class="section" style="margin-top: 24px">
-      <h2>Temperatura diária (°C)</h2>
-      <p class="caption" style="margin: 6px 0 14px">Máxima, média e mínima estimadas no período.</p>
-      <div id="chart-cidade-temp" class="chart-box"></div>
-    </div>
+    <!-- ABA 1: RESUMO -->
+    <div id="tab-resumo" class="section" style="margin-top: 24px">
+      <div id="cidade-resumo-state" hidden></div>
 
-    <div id="tab-chuva" class="section" style="margin-top: 24px" hidden>
-      <h2>Precipitação diária (mm)</h2>
-      <p class="caption" id="cidade-chuva-resumo" style="margin: 6px 0 14px">Dia de chuva considera acumulado ≥ 1,0 mm.</p>
-      <div id="chart-cidade-chuva" class="chart-box"></div>
-    </div>
+      <h2>Semana atual comparada ao típico</h2>
+      <p class="caption" style="margin: 6px 0 12px">Últimos 7 dias fechados frente à mesma semana dos anos anteriores. <a href="/metodologia">Como calculamos</a></p>
+      <div id="cidade-semana-kpis" class="kpi-strip"></div>
 
-    <div id="tab-vento-uv" class="section" style="margin-top: 24px" hidden>
-      <div class="grid-2">
-        <div>
-          <h2>Velocidade máxima do vento (km/h)</h2>
-          <div id="chart-cidade-vento" class="chart-box chart-box--compact" style="margin-top: 12px"></div>
+      <section class="section section--divided">
+        <h2>Extremos</h2>
+        <p class="caption" id="cidade-extremos-sub" style="margin: 6px 0 14px">Maior temperatura, menor temperatura e maior chuva em um dia em três janelas de tempo.</p>
+        <div class="table-wrap">
+          <table class="data-table" id="tabela-cidade-extremos">
+            <thead>
+              <tr>
+                <th>Indicador</th>
+                <th>Últimos 30 dias</th>
+                <th>Últimos 12 meses</th>
+                <th id="cidade-extremos-col-hist">Desde 2021</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
         </div>
+      </section>
+
+      <section class="section section--divided">
+        <h2>O mês até agora e dias sem chuva</h2>
+        <p class="caption" id="cidade-mes-sub" style="margin: 6px 0 12px">Acompanhamento do mês fechado e sequência atual de dias com menos de 1 mm.</p>
+        <div id="cidade-mes-seca-kpis" class="kpi-strip"></div>
+      </section>
+
+      <section class="section section--divided">
+        <h2>Alertas extremos nos últimos 30 dias</h2>
+        <div id="cidade-alertas-vazio" hidden style="margin-top: 12px"></div>
+        <div class="table-wrap" style="margin-top: 12px">
+          <table class="data-table" id="tabela-cidade-alertas" hidden>
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Tipo</th>
+                <th>Gravidade</th>
+                <th class="col-num">Máx (°C)</th>
+                <th class="col-num">Chuva (mm)</th>
+                <th class="col-num">Vento (km/h)</th>
+                <th class="col-num">UV</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- ABA 2: MÊS A MÊS -->
+    <div id="tab-mes" class="section" style="margin-top: 24px" hidden>
+      <div class="section__head">
         <div>
-          <h2>Índice UV máximo</h2>
-          <div id="chart-cidade-uv" class="chart-box chart-box--compact" style="margin-top: 12px"></div>
+          <h2>Chuva dos últimos 12 meses (mm)</h2>
+          <p class="caption">Barras: total mensal fechado. Linha tracejada: típico dos anos anteriores (exibido só com ≥ 90% dos dias). Meses incompletos aparecem em destaque suave.</p>
+        </div>
+        <div class="table-actions">
+          <button type="button" class="btn" id="cidade-mes-csv" hidden>Exportar CSV</button>
         </div>
       </div>
-    </div>
+      <div id="chart-cidade-mes" class="chart-box"></div>
+      <div id="cidade-mes-legenda" class="chart-legend"></div>
 
-    <div id="tab-alertas" class="section" style="margin-top: 24px" hidden>
-      <h2>Alertas recentes do município</h2>
-      <div class="table-wrap" style="margin-top: 14px">
-        <table class="data-table" id="tabela-cidade-alertas">
+      <div class="table-wrap" style="margin-top: 24px">
+        <table class="data-table" id="tabela-cidade-meses">
           <thead>
             <tr>
-              <th>Data</th>
-              <th>Tipo</th>
-              <th>Gravidade</th>
-              <th class="col-num">Máx (°C)</th>
-              <th class="col-num">Desvio (°C)</th>
-              <th class="col-num">Chuva (mm)</th>
-              <th class="col-num">Vento (km/h)</th>
-              <th class="col-num">UV</th>
+              <th>Mês</th>
+              <th class="col-num">Média das máximas (°C)</th>
+              <th class="col-num">Média das mínimas (°C)</th>
+              <th class="col-num">Maior temp. (°C)</th>
+              <th class="col-num">Menor temp. (°C)</th>
+              <th class="col-num">Chuva total (mm)</th>
+              <th class="col-num">Típico (mm)</th>
+              <th class="col-num">Maior chuva em um dia (mm)</th>
+              <th class="col-num">Dias de chuva</th>
+              <th>Cobertura</th>
             </tr>
           </thead>
           <tbody></tbody>
         </table>
       </div>
-      <div id="cidade-alertas-vazio" hidden></div>
+    </div>
+
+    <!-- ABA 3: DIA A DIA -->
+    <div id="tab-dia" class="section" style="margin-top: 24px" hidden>
+      <div class="filter-bar" style="padding-top: 0">
+        <div class="filter-field">
+          <label>Período</label>
+          <div id="cidade-dia-periodo"></div>
+        </div>
+        <div class="table-actions">
+          <button type="button" class="btn" id="cidade-dia-csv" hidden>Exportar CSV</button>
+        </div>
+      </div>
+      <div id="cidade-dia-state" hidden></div>
+
+      <h2 style="margin-top: 24px">Faixa diária de temperatura (°C)</h2>
+      <p class="caption" style="margin: 6px 0 12px">Máxima e mínima estimadas por dia fechado.</p>
+      <div id="chart-cidade-dia-temp" class="chart-box chart-box--compact"></div>
+
+      <h2 style="margin-top: 28px">Chuva diária (mm)</h2>
+      <p class="caption" id="cidade-chuva-resumo" style="margin: 6px 0 12px">Dia de chuva considera acumulado ≥ 1,0 mm.</p>
+      <div id="chart-cidade-dia-chuva" class="chart-box chart-box--compact"></div>
+
+      <div class="table-wrap" style="margin-top: 24px">
+        <table class="data-table" id="tabela-cidade-dias">
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th class="col-num">Máxima (°C)</th>
+              <th class="col-num">Mínima (°C)</th>
+              <th class="col-num">Chuva (mm)</th>
+              <th class="col-num">Vento máx. (km/h)</th>
+              <th class="col-num">UV máx.</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ABA 4: HORA A HORA -->
+    <div id="tab-hora" class="section" style="margin-top: 24px" hidden>
+      <div class="filter-bar" style="padding-top: 0">
+        <div class="filter-field">
+          <label>Período</label>
+          <div id="cidade-hora-periodo"></div>
+        </div>
+      </div>
+      <div id="cidade-hora-state" hidden></div>
+
+      <div id="cidade-hora-extremos" class="kpi-strip" style="margin-top: 12px"></div>
+
+      <h2 style="margin-top: 24px">Temperatura (°C), hora local</h2>
+      <p class="caption" style="margin: 6px 0 12px">Horário de Brasília (America/Sao_Paulo).</p>
+      <div id="chart-cidade-hora-temp" class="chart-box chart-box--compact"></div>
+
+      <h2 style="margin-top: 28px">Chuva horária (mm), hora local</h2>
+      <div id="chart-cidade-hora-chuva" class="chart-box chart-box--compact" style="margin-top: 12px"></div>
     </div>
   </section>
 </div>

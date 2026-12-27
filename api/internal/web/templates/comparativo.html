@@ -1,98 +1,85 @@
 {{ define "content" }}
 <div class="page-main">
   <section class="page-header">
-    <p class="meta-line" id="cmp-caption">Carregando data do dia fechado…</p>
+    <p class="meta-line" id="cmp-caption">Carregando data do dia fechado...</p>
     <h1>Comparar</h1>
-    <p class="lead">Compare até três municípios lado a lado, veja quando choveu numa macrorregião ou compare um dia aos 30 dias anteriores.</p>
+    <p class="lead">Compare até três municípios no mesmo gráfico, com resumo de extremos e tabela diária em CSV.</p>
   </section>
 
-  <section class="section" style="margin-top: 24px">
-    <div class="tabs" role="tablist" aria-label="Modos de comparação">
-      <button type="button" class="tab-btn" role="tab" data-tab="cidades" aria-selected="true">Até três municípios</button>
-      <button type="button" class="tab-btn" role="tab" data-tab="chuva" aria-selected="false">Quando choveu</button>
-      <button type="button" class="tab-btn" role="tab" data-tab="dia" aria-selected="false">Dia comparado aos 30 dias anteriores</button>
+  <div id="cmp-aviso" class="notice-banner" role="status" hidden></div>
+
+  <div class="filter-bar">
+    <div class="filter-field">
+      <label for="cmp-cidade-a">Município A</label>
+      <select class="select" id="cmp-cidade-a"></select>
     </div>
+    <div class="filter-field">
+      <label for="cmp-cidade-b">Município B</label>
+      <select class="select" id="cmp-cidade-b"></select>
+    </div>
+    <div class="filter-field">
+      <label for="cmp-cidade-c">Município C (opcional)</label>
+      <select class="select" id="cmp-cidade-c">
+        <option value="">Nenhum</option>
+      </select>
+    </div>
+    <div class="filter-field">
+      <label for="cmp-metric">Indicador</label>
+      <select class="select" id="cmp-metric">
+        <option value="temp_max">Temperatura máxima (°C)</option>
+        <option value="temp_min">Temperatura mínima (°C)</option>
+        <option value="precip">Chuva diária (mm)</option>
+        <option value="wind">Velocidade máxima do vento (km/h)</option>
+      </select>
+    </div>
+    <div class="filter-field">
+      <label>Período</label>
+      <div id="cmp-cidades-periodo"></div>
+    </div>
+  </div>
 
-    <div id="tab-cidades" class="section" style="margin-top: 20px">
-      <div class="filter-bar">
-        <div class="filter-field">
-          <label for="cmp-a">Município A</label>
-          <select id="cmp-a" class="select"></select>
-        </div>
-        <div class="filter-field">
-          <label for="cmp-b">Município B</label>
-          <select id="cmp-b" class="select"></select>
-        </div>
-        <div class="filter-field">
-          <label for="cmp-c">Município C (opcional)</label>
-          <select id="cmp-c" class="select"><option value="">Nenhum</option></select>
-        </div>
-        <div class="filter-field">
-          <label for="cmp-metrica">Indicador</label>
-          <select id="cmp-metrica" class="select">
-            <option value="temp_max">Temperatura máxima (°C)</option>
-            <option value="temp_min">Temperatura mínima (°C)</option>
-            <option value="temp_avg">Temperatura média (°C)</option>
-            <option value="precip">Precipitação (mm)</option>
-          </select>
-        </div>
-        <div class="filter-field">
-          <label>Período</label>
-          <div id="cmp-periodo"></div>
-        </div>
+  <div id="cmp-cidades-state" hidden></div>
+
+  <section class="section">
+    <div id="chart-cmp-cidades" class="chart-box"></div>
+  </section>
+
+  <section class="section section--divided">
+    <h2>Resumo do período</h2>
+    <div class="table-wrap" style="margin-top: 12px">
+      <table class="data-table" id="tabela-cmp-resumo">
+        <thead>
+          <tr>
+            <th>Município</th>
+            <th class="col-num">Média</th>
+            <th class="col-num">Maior valor (data)</th>
+            <th class="col-num">Menor valor (data)</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section section--divided">
+    <div class="section__head">
+      <div>
+        <h2>Série diária</h2>
+        <p class="caption">Valores fechados por dia para os municípios selecionados.</p>
       </div>
-
-      <div id="cmp-cidades-state" class="section" hidden></div>
-      <div id="chart-cmp-cidades" class="chart-box" style="margin-top: 20px"></div>
-
-      <h2 style="margin-top: 32px">Resumo do período</h2>
-      <div class="table-wrap" style="margin-top: 12px">
-        <table class="data-table" id="tabela-cmp-resumo">
-          <thead>
-            <tr>
-              <th>Município</th>
-              <th class="col-num">Mínimo</th>
-              <th class="col-num">Média</th>
-              <th class="col-num">Máximo</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
+      <div class="table-actions">
+        <button type="button" class="btn" id="cmp-csv-btn" hidden>Exportar CSV</button>
       </div>
     </div>
-
-    <div id="tab-chuva" class="section" style="margin-top: 20px" hidden>
-      <div class="filter-bar">
-        <div class="filter-field">
-          <label for="cmp-meso">Macrorregião</label>
-          <select id="cmp-meso" class="select"></select>
-        </div>
-        <div class="filter-field">
-          <label>Período</label>
-          <div id="cmp-chuva-periodo"></div>
-        </div>
-      </div>
-      <div id="cmp-chuva-state" class="section" hidden></div>
-      <p class="caption" id="cmp-chuva-sub" style="margin: 14px 0 10px">Precipitação diária acumulada por município, em mm.</p>
-      <div id="chart-cmp-chuva" class="chart-box chart-box--tall"></div>
-    </div>
-
-    <div id="tab-dia" class="section" style="margin-top: 20px" hidden>
-      <div class="filter-bar">
-        <div class="filter-field">
-          <label for="cmp-dia-cidade">Município</label>
-          <select id="cmp-dia-cidade" class="select"></select>
-        </div>
-        <div class="filter-field">
-          <label for="cmp-dia-data">Dia fechado</label>
-          <select id="cmp-dia-data" class="select"></select>
-        </div>
-      </div>
-      <div id="cmp-dia-state" class="section" hidden></div>
-      <div id="cmp-dia-kpis" class="kpi-strip" style="margin-top: 20px"></div>
-      <h2 style="margin-top: 28px">Temperatura por hora (hora local)</h2>
-      <p class="caption" style="margin: 6px 0 12px">Linha cheia: dia escolhido. Linha tracejada: média dos 30 dias anteriores.</p>
-      <div id="chart-cmp-dia" class="chart-box"></div>
+    <div class="table-wrap">
+      <table class="data-table" id="tabela-cmp-diaria">
+        <thead>
+          <tr id="tabela-cmp-diaria-head">
+            <th>Data</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
     </div>
   </section>
 </div>

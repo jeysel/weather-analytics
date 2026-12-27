@@ -1,9 +1,9 @@
 {{ define "content" }}
 <div class="page-main">
   <section class="page-header">
-    <p class="meta-line" id="alertas-caption">Carregando data do dia fechado…</p>
-    <h1>Alertas climáticos</h1>
-    <p class="lead">Quantos municípios registraram alertas, separando eventos extremos (calor, chuva, vento, geada, UV) de desvios frente à média de 30 dias.</p>
+    <p class="meta-line" id="alertas-caption">Carregando data do dia fechado...</p>
+    <h1>Alertas</h1>
+    <p class="lead">Eventos extremos registrados em dias fechados em Santa Catarina: calor extremo, chuva forte, vento forte, geada e índice UV extremo.</p>
   </section>
 
   <div class="filter-bar">
@@ -13,13 +13,13 @@
     </div>
     <div class="filter-field">
       <label for="alertas-meso">Macrorregião</label>
-      <select id="alertas-meso" class="select">
+      <select class="select" id="alertas-meso">
         <option value="Todas">Todas (estado)</option>
       </select>
     </div>
     <div class="filter-field">
-      <label for="alertas-sev">Gravidade</label>
-      <select id="alertas-sev" class="select">
+      <label for="alertas-gravidade">Gravidade</label>
+      <select class="select" id="alertas-gravidade">
         <option value="">Todas</option>
         <option value="critical">Crítica</option>
         <option value="high">Alta</option>
@@ -27,34 +27,25 @@
         <option value="low">Baixa</option>
       </select>
     </div>
+    <div class="filter-field">
+      <label class="checkbox-inline" for="alertas-desvios">
+        <input type="checkbox" id="alertas-desvios" />
+        <span>Incluir desvios da média</span>
+      </label>
+    </div>
   </div>
 
-  <div id="alertas-state" class="section" hidden></div>
+  <div id="alertas-state" hidden></div>
 
   <section class="section">
-    <div id="alertas-destaques" class="kpi-strip" style="margin-top: 0"></div>
-  </section>
-
-  <section class="section section--divided grid-2">
-    <div>
-      <h2>Eventos extremos</h2>
-      <p class="caption" style="margin: 6px 0 14px">Calor extremo, chuva forte, vento forte, geada e índice UV extremo.</p>
-      <div id="chart-extremos" class="chart-box chart-box--compact"></div>
-      <div id="msg-extremos-vazio" hidden></div>
-    </div>
-    <div>
-      <h2>Desvios da média de 30 dias</h2>
-      <p class="caption" style="margin: 6px 0 14px">Desvios de calor, frio e chuva em relação à média móvel de 30 dias.</p>
-      <div id="chart-desvios" class="chart-box chart-box--compact"></div>
-      <div id="msg-desvios-vazio" hidden></div>
-    </div>
+    <div id="alertas-contagens" class="alert-counts" aria-label="Contagem de alertas por tipo"></div>
   </section>
 
   <section class="section section--divided">
     <div class="section__head">
       <div>
         <h2>Alertas recentes</h2>
-        <p class="caption" id="alertas-lista-meta">Ordenados por data mais recente e maior gravidade.</p>
+        <p class="caption" id="alertas-lista-meta">Ordenados por data mais recente e maior gravidade. <a href="/metodologia">Como calculamos</a></p>
       </div>
       <div class="table-actions">
         <button type="button" class="btn" id="alertas-prev" hidden>Anterior</button>
@@ -81,32 +72,6 @@
       </table>
     </div>
     <div id="msg-recentes-vazio" hidden></div>
-  </section>
-
-  <section class="section section--divided">
-    <h2>Critérios de cada tipo de alerta</h2>
-    <p class="caption" style="margin: 6px 0 14px">Limiares aplicados pelo modelo dbt sobre a base diária fechada.</p>
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Categoria</th>
-            <th>Tipo de alerta</th>
-            <th>Critério de disparo</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr><td data-label="Categoria">Evento extremo</td><td data-label="Tipo">Calor extremo</td><td data-label="Critério">Temperatura máxima &gt; 40 °C (crítica &gt; 45 °C)</td></tr>
-          <tr><td data-label="Categoria">Evento extremo</td><td data-label="Tipo">Geada</td><td data-label="Critério">Temperatura mínima &lt; 0 °C (alta ≤ −2 °C)</td></tr>
-          <tr><td data-label="Categoria">Evento extremo</td><td data-label="Tipo">Chuva forte</td><td data-label="Critério">Precipitação diária &gt; 80 mm (crítica &gt; 150 mm)</td></tr>
-          <tr><td data-label="Categoria">Evento extremo</td><td data-label="Tipo">Vento forte</td><td data-label="Critério">Vento máximo &gt; 90 km/h (crítica &gt; 120 km/h)</td></tr>
-          <tr><td data-label="Categoria">Evento extremo</td><td data-label="Tipo">UV extremo</td><td data-label="Critério">Índice UV máximo ≥ 11 (escala OMS)</td></tr>
-          <tr><td data-label="Categoria">Desvio da média</td><td data-label="Tipo">Desvio de calor</td><td data-label="Critério">Temperatura média &gt; +5 °C acima da média móvel de 30 dias (alta ≥ +8 °C)</td></tr>
-          <tr><td data-label="Categoria">Desvio da média</td><td data-label="Tipo">Desvio de frio</td><td data-label="Critério">Temperatura média &lt; −5 °C abaixo da média móvel de 30 dias (alta ≤ −8 °C)</td></tr>
-          <tr><td data-label="Categoria">Desvio da média</td><td data-label="Tipo">Desvio de chuva</td><td data-label="Critério">Chuva diária &gt; 40 mm acima da média móvel de 30 dias (média ≥ 60 mm)</td></tr>
-        </tbody>
-      </table>
-    </div>
   </section>
 </div>
 {{ end }}
