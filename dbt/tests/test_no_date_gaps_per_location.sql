@@ -1,33 +1,61 @@
--- tests/test_no_date_gaps_per_location.sql
+{{ config(severity = 'error') }}
+
+-- tests/test_no_date_gaps_per_location.sql (spec 046)
 -- ─────────────────────────────────────────────────────────────────────────────
--- Verifica se há dias faltando na série temporal de cada localização.
--- Lacunas maiores que 1 dia indicam falha na ingestão diária.
--- Retorna pares (location_id, date) onde existe um gap.
+-- Verifica se há qualquer dia faltando nos últimos 30 dias fechados para cada
+-- um dos 295 municípios do seed `locations`, detectando lacunas no início,
+-- meio ou fim da janela. Ignora apenas intervalos em `data_gap_exceptions`.
+-- Custo estimado no BigQuery: < 2 MiB (1–2 partições mensais, 2 colunas).
 -- ─────────────────────────────────────────────────────────────────────────────
 
-WITH date_series AS (
+WITH bounds AS (
     SELECT
-        location_id,
-        date,
-        LAG(date) OVER (
-            PARTITION BY location_id
-            ORDER BY date
-        ) AS prev_date
+        MAX(date) AS max_date,
+        DATE_SUB(MAX(date), INTERVAL 29 DAY) AS min_date
     FROM {{ ref('mart_climate__daily_facts') }}
-    WHERE date >= {% if target.type == 'bigquery' %}DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY){% else %}CURRENT_DATE - INTERVAL '30 days'{% endif %}
+    WHERE date >= DATE_SUB(CURRENT_DATE(), INTERVAL 45 DAY)
+      AND date < CURRENT_DATE('America/Sao_Paulo')
 ),
 
-gaps AS (
+expected AS (
+    SELECT
+        l.location_id,
+        d AS expected_date
+    FROM {{ ref('locations') }} l
+    CROSS JOIN bounds b
+    CROSS JOIN UNNEST(GENERATE_DATE_ARRAY(b.min_date, b.max_date)) AS d
+    WHERE b.max_date IS NOT NULL
+),
+
+present AS (
+    SELECT DISTINCT
+        location_id,
+        date
+    FROM {{ ref('mart_climate__daily_facts') }} f
+    CROSS JOIN bounds b
+    WHERE f.date BETWEEN b.min_date AND b.max_date
+),
+
+exceptions AS (
     SELECT
         location_id,
-        prev_date AS gap_start,
-        date      AS gap_end,
-        {% if target.type == 'bigquery' %}DATE_DIFF(date, prev_date, DAY){% else %}(date - prev_date){% endif %} AS gap_days
-    FROM date_series
-    WHERE {% if target.type == 'bigquery' %}DATE_DIFF(date, prev_date, DAY){% else %}(date - prev_date){% endif %} > 1
-      AND prev_date IS NOT NULL
+        CAST(gap_start AS DATE) AS gap_start,
+        CAST(gap_end AS DATE)   AS gap_end
+    FROM {{ ref('data_gap_exceptions') }}
 )
 
-SELECT *
-FROM gaps
-ORDER BY location_id, gap_start
+SELECT
+    e.location_id,
+    e.expected_date AS missing_date
+FROM expected e
+LEFT JOIN present p
+    ON p.location_id = e.location_id
+   AND p.date = e.expected_date
+WHERE p.date IS NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM exceptions ex
+      WHERE (ex.location_id = e.location_id OR ex.location_id = '*')
+        AND e.expected_date BETWEEN ex.gap_start AND ex.gap_end
+  )
+ORDER BY e.location_id, e.expected_date

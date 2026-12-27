@@ -9,12 +9,12 @@
   dim_datas
   ─────────
   Dimensão calendário gerada pelo pacote dbt_date.
-  Período: 2024-01-01 a 2030-12-31.
+  Período: 2021-01-01 a 2030-12-31 (spec 034).
   Enriquecida com nomes em português e estações do Hemisfério Sul.
 */
 
 with base as (
-    {{ dbt_date.get_date_dimension('2024-01-01', '2030-12-31') }}
+    {{ dbt_date.get_date_dimension(var('start_date', '2021-01-01'), '2030-12-31') }}
 ),
 
 -- dbt_date retorna day_of_week com range 1-7 (1=Dom, 7=Sáb) em todos os adapters.

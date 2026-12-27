@@ -6,7 +6,7 @@ models:
   - name: dim_datas
     description: >
       **Dimensão calendário** gerada pelo pacote dbt_date.
-      Período: 2024-01-01 a 2030-12-31.
+      Período: 2021-01-01 a 2030-12-31 (spec 034).
       Enriquecida com nomes em português e estações do Hemisfério Sul.
       Define a estação do ano usada em mart_climate__seasonal e pode servir
       de dimensão de tempo em ferramentas de BI.

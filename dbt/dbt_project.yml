@@ -20,8 +20,8 @@ clean-targets: ["target", "dbt_packages"]
 
 # ── Variáveis globais ─────────────────────────────────────────────────────────
 vars:
-  # Data de início para backfill histórico
-  start_date: "2024-01-01"
+  # Data de início do histórico consolidado e de dim_datas (spec 034)
+  start_date: "2021-01-01"
 
   # Timezone padrão das transformações
   default_timezone: "America/Sao_Paulo"

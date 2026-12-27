@@ -1,11 +1,17 @@
+{%- set bf_start = var('backfill_start', none) -%}
+{%- set bf_end = var('backfill_end', none) -%}
+{%- if (bf_start is not none and bf_end is none) or (bf_start is none and bf_end is not none) -%}
+  {{ exceptions.raise_compiler_error("Informe backfill_start e backfill_end juntos em --vars.") }}
+{%- endif -%}
+{%- set is_backfill = bf_start is not none and bf_end is not none -%}
+{%- set dest_predicate = "DBT_INTERNAL_DEST.date BETWEEN DATE('" ~ bf_start ~ "') AND DATE('" ~ bf_end ~ "')" if is_backfill else "DBT_INTERNAL_DEST.date >= date_sub(current_date(), interval 30 day)" -%}
+
 {{
   config(
     materialized = 'incremental',
     unique_key = 'surrogate_key',
     incremental_strategy = 'merge',
-    incremental_predicates = [
-      "DBT_INTERNAL_DEST.date >= date_sub(current_date(), interval 30 day)"
-    ],
+    incremental_predicates = [dest_predicate],
     on_schema_change = 'sync_all_columns',
     schema = 'marts',
     partition_by = {
@@ -19,14 +25,27 @@
 
 -- Sem dependência de rolling window (diferente de daily_facts) — cada linha
 -- é independente, então incremental por delta é seguro sem recomputar
--- histórico. Ancorado no MAX(observed_at) já mesclado nesta tabela, não no
--- relógio de hoje (mesma lição do bug dos gráficos vazios no Streamlit).
+-- histórico. Nunca usar --full-refresh.
+-- Em modo backfill (vars backfill_start e backfill_end), insere apenas linhas
+-- ausentes no destino sem sobrescrever dias já consolidados (spec 045).
 with hourly as (
-    select * from {{ ref('stg_weather__hourly') }}
+    select * from {{ ref('stg_weather__hourly') }} as src
     {% if is_incremental() %}
+      {% if is_backfill %}
+    where {% if target.type == 'bigquery' %}DATE(src.observed_at){% else %}CAST(src.observed_at AS DATE){% endif %}
+          between date('{{ bf_start }}') and date('{{ bf_end }}')
+      and not exists (
+          select 1
+          from {{ this }} as dest
+          where dest.date between date('{{ bf_start }}') and date('{{ bf_end }}')
+            and dest.location_id = src.location_id
+            and dest.observed_at = src.observed_at
+      )
+      {% else %}
     where observed_at >= (
         select date_sub(max(observed_at), interval 4 day) from {{ this }}
     )
+      {% endif %}
     {% endif %}
 ),
 
