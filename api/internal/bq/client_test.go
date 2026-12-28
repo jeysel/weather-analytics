@@ -235,6 +235,27 @@ func TestMaxClosedDateQueryAndCache(t *testing.T) {
 	}
 }
 
+func TestLastExtractedAtQueryAndCache(t *testing.T) {
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	var queries []string
+	cl := NewClient(config.Config{GCPProject: "proj-test", BQDataset: "marts", MetaTTL: 5 * time.Minute})
+	cl.nowFunc = func() time.Time { return now }
+	cl.metaQueryFn = func(_ context.Context, sql string) (*string, error) {
+		queries = append(queries, sql)
+		v := "2026-12-28T12:05:05.000000Z"
+		return &v, nil
+	}
+	for i := 0; i < 2; i++ {
+		got, err := cl.LastExtractedAt(context.Background(), "mart_climate__daily_facts")
+		if err != nil || got == nil || *got != "2026-12-28T12:05:05.000000Z" {
+			t.Fatalf("LastExtractedAt inesperado: val=%v err=%v", got, err)
+		}
+	}
+	if len(queries) != 1 || !containsSubstr(queries[0], "MAX(_extracted_at)") {
+		t.Fatalf("esperada 1 consulta com MAX(_extracted_at) dentro do TTL, obtido: %v", queries)
+	}
+}
+
 func containsSubstr(s, sub string) bool {
 	return len(sub) == 0 || (len(s) >= len(sub) && indexOf(s, sub) >= 0)
 }

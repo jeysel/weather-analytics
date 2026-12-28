@@ -56,5 +56,6 @@ Refazer todas as páginas públicas do Weather Analytics seguindo o contrato vis
 - Alterar `deploy/` ou configurações de proxy/Ingress.
 
 ## Pendências
-- [ ] **PENDENTE:** conferir todas as páginas em staging com dados reais do BigQuery e substituir `docs/images/home-weather.png` pela captura real (nunca gerar a captura do README com fixture).
+- [ ] **PENDENTE:** conferir todas as páginas em staging com dados reais do BigQuery.
+- [x] `docs/images/home-weather.png` substituída por captura com dados reais (2026-12-28).
 - [ ] **PENDENTE:** incluir `cd web && npm test` no workflow de CI quando ajustes em `.github/workflows/` entrarem em escopo.

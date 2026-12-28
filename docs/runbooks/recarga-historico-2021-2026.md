@@ -353,7 +353,7 @@ run_pipe dbt test --project-dir /app/dbt --profiles-dir /app/pipeline --no-use-c
   --select test_unique_daily_facts_pk test_no_date_gaps_per_location test_no_date_gaps_full_history test_mesoregion_daily_counts_match
 ```
 
-- Se `test_no_date_gaps_full_history` retornar **0 linhas**, o teste pode ser promovido de `severity = 'warn'` para `severity = 'error'` (feito em 2026-12-27).
+- Se `test_no_date_gaps_full_history` retornar **0 linhas**, o teste pode ser promovido de `severity = 'warn'` para `severity = 'error'` (feito em 2026-12-27 e revertido para `warn` em 2026-12-28, ver spec 046).
 - Se alguma data continuar irrecuperável na origem, registre o período e o motivo público em `dbt/seeds/data_gap_exceptions.csv`.
 
 ---

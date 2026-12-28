@@ -17,7 +17,7 @@ Ampliar a cobertura dos testes de qualidade do dbt para detectar qualquer dia fa
 ## Requirements (EARS)
 
 - **REQ-1:** WHEN `dbt test` executar `test_no_date_gaps_per_location`, THE system SHALL comparar todos os municípios de `seeds.locations` contra o calendário completo dos últimos 30 dias fechados (até o maior dia fechado da tabela), detectando faltas no início, meio ou fim da janela, ignorando apenas intervalos listados em `seeds.data_gap_exceptions`, com `severity: error`. *(Teste: `dbt parse` + revisão do SQL compilado)*
-- **REQ-2:** WHEN `dbt test` executar `test_no_date_gaps_full_history`, THE system SHALL comparar todos os municípios de `seeds.locations` contra o calendário completo desde `var('start_date')` (`2021-01-01`) até o último dia fechado, ignorando apenas intervalos listados em `seeds.data_gap_exceptions`, com `severity: error` (entregue como `warn` e elevado em 2026-12-27, após a recarga da spec 045). *(Teste: `dbt parse` + revisão do SQL compilado)*
+- **REQ-2:** WHEN `dbt test` executar `test_no_date_gaps_full_history`, THE system SHALL comparar todos os municípios de `seeds.locations` contra o calendário completo desde `var('start_date')` (`2021-01-01`) até o último dia fechado, ignorando apenas intervalos listados em `seeds.data_gap_exceptions`, com `severity: warn` (ver "Severidade de `test_no_date_gaps_full_history`"). *(Teste: `dbt parse` + revisão do SQL compilado)*
 - **REQ-3:** WHEN uma lacuna histórica for comprovadamente irrecuperável na origem, THE system SHALL permitir registrá-la no seed `dbt/seeds/data_gap_exceptions.csv` com `location_id`, `gap_start`, `gap_end` e `reason` (motivo público), de forma que os testes de completude ignorem apenas os intervalos registrados ali. *(Teste: `dbt parse` + schema YAML do seed)*
 - **REQ-4:** WHEN `dbt test` executar `test_mesoregion_daily_counts_match`, THE system SHALL verificar que `SUM(temp_avg_count)`, `SUM(temp_anomaly_count)` e `SUM(precipitation_count)` em `mart_climate__mesoregion_daily` são idênticos às contagens não nulas correspondentes em `mart_climate__daily_facts` por data e macrorregião, iniciando com `severity: warn` para não interromper a carga diária antes da validação em produção. *(Teste: `dbt parse` + revisão do SQL compilado)*
 - **REQ-5:** THE system SHALL limitar o volume lido pelos testes de série completa projetando apenas as colunas mínimas necessárias (`location_id`, `date` no teste de completude; `date`, `mesoregion` e colunas numéricas na checagem de macrorregião), mantendo o custo estimado muito abaixo de 1 GiB por execução. *(Estimativa registrada abaixo)*
@@ -31,13 +31,15 @@ Considerando ~645.165 linhas em `mart_climate__daily_facts` (295 municípios × 
 - `test_mesoregion_daily_counts_match` (5 colunas em `daily_facts` + `mesoregion_daily`): ~48 bytes/linha × 645.165 ≈ **31 MiB**.
 - Total combinado dos três testes: **< 50 MiB** por carga diária (menos de 0,5% do teto de 10 GiB).
 
-### Critério para elevar `test_no_date_gaps_full_history` de `warn` para `error`
-Alterar `severity = 'warn'` para `severity = 'error'` em `dbt/tests/test_no_date_gaps_full_history.sql` somente após:
+### Severidade de `test_no_date_gaps_full_history`
+O critério original para passar de `warn` para `error` era:
 1. Concluir os blocos da recarga histórica (spec 045).
 2. Registrar no seed `dbt/seeds/data_gap_exceptions.csv` qualquer data irrecuperável (se houver).
 3. Confirmar `dbt test --select test_no_date_gaps_full_history` retornando **0 linhas** (PASS) em produção.
 
-**Atendido em 2026-12-27:** recarga concluída, nenhuma exceção registrada no seed e teste com 0 linhas em produção. A severidade passou para `error`. A mudança só vale na carga agendada quando a tag da imagem for atualizada no repositório de infra.
+**2026-12-27:** critério atendido e severidade elevada para `error`.
+
+**2026-12-28 (decisão vigente):** a severidade voltou para `warn`. Uma falta antiga não deve impedir a atualização diária de alertas, macrorregiões e sazonalidade. As faltas recentes continuam bloqueando em `test_no_date_gaps_per_location` (30 dias, `error`). A versão com `error` nunca rodou na carga agendada.
 
 ### Critério para elevar `test_mesoregion_daily_counts_match` de `warn` para `error`
 Alterar `severity = 'warn'` para `severity = 'error'` em `dbt/tests/test_mesoregion_daily_counts_match.sql` somente após:
@@ -51,7 +53,7 @@ Como `test_no_date_gaps_per_location` depende de `mart_climate__daily_facts` e t
 
 ## Critérios de aceite
 - [x] `dbt parse` passa com os novos testes e o seed `data_gap_exceptions`
-- [x] `test_no_date_gaps_full_history` com `severity: error` após a recarga e `test_mesoregion_daily_counts_match` com `severity: warn`
+- [x] `test_no_date_gaps_full_history` com `severity: warn` e `test_mesoregion_daily_counts_match` com `severity: warn`
 - [ ] **PENDENTE:** elevar `test_mesoregion_daily_counts_match` para `error` após duas cargas diárias consecutivas com 0 linhas
 - [x] `test_no_date_gaps_per_location` configurado com `severity: error`
 - [x] Estimativa de bytes documentada nesta spec e no `dbt/README.md`

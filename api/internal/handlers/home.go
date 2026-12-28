@@ -107,12 +107,6 @@ type HomeResumoResponse struct {
 	Serie          []HomeSerieItem        `json:"serie"`
 }
 
-type homeFlight struct {
-	done chan struct{}
-	resp *HomeResumoResponse
-	err  error
-}
-
 type homeWeekBQRow struct {
 	YearOffset       int64                `bigquery:"year_offset"`
 	CityName         string               `bigquery:"city_name"`
@@ -357,44 +351,13 @@ func (s *Service) getHomeResumoCached(ctx context.Context) (*HomeResumoResponse,
 	if anchorStr == nil {
 		return emptyHomeResumo(), nil
 	}
-	key := *anchorStr
-
-	s.homeMu.Lock()
-	if s.homeCacheVal != nil && s.homeCacheKey == key {
-		val := s.homeCacheVal
-		s.homeMu.Unlock()
-		return val, nil
+	cacheKey, err := s.cacheAnchor(ctx, *anchorStr)
+	if err != nil {
+		return nil, err
 	}
-	if s.homeInFlight != nil && s.homeCacheKey == key {
-		fl := s.homeInFlight
-		s.homeMu.Unlock()
-		select {
-		case <-fl.done:
-			return fl.resp, fl.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	fl := &homeFlight{done: make(chan struct{})}
-	s.homeCacheKey = key
-	s.homeInFlight = fl
-	s.homeMu.Unlock()
-
-	resp, err := s.computeHomeResumo(ctx, anchorDate)
-
-	s.homeMu.Lock()
-	fl.resp = resp
-	fl.err = err
-	if err == nil && resp != nil {
-		s.homeCacheVal = resp
-	}
-	close(fl.done)
-	if s.homeInFlight == fl {
-		s.homeInFlight = nil
-	}
-	s.homeMu.Unlock()
-
-	return resp, err
+	return s.homeResumoCache.Do(ctx, cacheKey, "all", func() (*HomeResumoResponse, error) {
+		return s.computeHomeResumo(ctx, anchorDate)
+	})
 }
 
 func emptyHomeResumo() *HomeResumoResponse {

@@ -209,9 +209,10 @@ type cacheFlight[T any] struct {
 	err  error
 }
 
-// anchorCache guarda valores em memória indexados pela data-âncora + subchave,
+// anchorCache guarda valores em memória indexados pela âncora (dia fechado + última
+// coleta, ver cacheAnchor) + subchave,
 // com coalescing (singleflight) para agrupar pedidos simultâneos na mesma chave.
-// Quando a data-âncora muda, todo o mapa anterior é descartado automaticamente.
+// O valor só é gravado após o sucesso do cálculo. Quando a âncora muda, todo o mapa anterior é descartado automaticamente.
 type anchorCache[T any] struct {
 	mu       sync.Mutex
 	anchor   string

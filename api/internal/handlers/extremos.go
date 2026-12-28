@@ -133,7 +133,11 @@ func (s *Service) registerExtremos(api huma.API) {
 			return nil, err
 		}
 		cacheKey := fmt.Sprintf("%d|%s", in.Days, in.Meso)
-		resp, err := s.extremosMunCache.Do(ctx, *anchorStr, cacheKey, func() (ExtremosMunicipiosResponse, error) {
+		cacheGen, err := s.cacheAnchor(ctx, *anchorStr)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := s.extremosMunCache.Do(ctx, cacheGen, cacheKey, func() (ExtremosMunicipiosResponse, error) {
 			tbl, err := s.bq.Tbl(tableDaily, false)
 			if err != nil {
 				return ExtremosMunicipiosResponse{}, huma.Error500InternalServerError("erro montando tabela", err)
@@ -208,7 +212,11 @@ func (s *Service) registerExtremos(api huma.API) {
 		if in.City != "" {
 			cacheKey = "city:" + in.City
 		}
-		resp, err := s.extremosRecCache.Do(ctx, *anchorStr, cacheKey, func() (ExtremosRecordesResponse, error) {
+		cacheGen, err := s.cacheAnchor(ctx, *anchorStr)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := s.extremosRecCache.Do(ctx, cacheGen, cacheKey, func() (ExtremosRecordesResponse, error) {
 			tbl, err := s.bq.Tbl(tableDaily, false)
 			if err != nil {
 				return ExtremosRecordesResponse{}, huma.Error500InternalServerError("erro montando tabela", err)

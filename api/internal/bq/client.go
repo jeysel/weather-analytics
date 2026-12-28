@@ -24,6 +24,7 @@ type QueryRunner interface {
 	QueryInto(ctx context.Context, sql string, params map[string]any, dest any) error
 	MaxDate(ctx context.Context, table string) (*string, error)
 	MinDate(ctx context.Context, table string) (*string, error)
+	LastExtractedAt(ctx context.Context, table string) (*string, error)
 	Ready(ctx context.Context) error
 	Close() error
 }
@@ -210,8 +211,8 @@ func (c *Client) QueryInto(ctx context.Context, sql string, params map[string]an
 	return nil
 }
 
-type metaDateRow struct {
-	Val bigquery.NullDate `bigquery:"val"`
+type metaRow struct {
+	Val bigquery.NullString `bigquery:"val"`
 }
 
 func (c *Client) cachedMeta(ctx context.Context, kind, table, expr, whereClause string) (*string, error) {
@@ -243,12 +244,12 @@ func (c *Client) cachedMeta(ctx context.Context, kind, table, expr, whereClause 
 			return nil, err
 		}
 	} else {
-		var rows []metaDateRow
+		var rows []metaRow
 		if err := c.QueryInto(WithQueryOp(ctx, "meta_"+kind), sql, nil, &rows); err != nil {
 			return nil, err
 		}
 		if len(rows) > 0 && rows[0].Val.Valid {
-			s := rows[0].Val.Date.String()
+			s := rows[0].Val.StringVal
 			val = &s
 		}
 	}
@@ -275,12 +276,18 @@ func (c *Client) MaxDate(ctx context.Context, table string) (*string, error) {
 	if table == "mart_climate__daily_facts" {
 		where = ClosedDayWhereClause
 	}
-	return c.cachedMeta(ctx, "max_date", table, "MAX(date)", where)
+	return c.cachedMeta(ctx, "max_date", table, "CAST(MAX(date) AS STRING)", where)
 }
 
 // MinDate retorna MIN(date) em formato "YYYY-MM-DD" com cache TTL thread-safe.
 func (c *Client) MinDate(ctx context.Context, table string) (*string, error) {
-	return c.cachedMeta(ctx, "min_date", table, "MIN(date)", "")
+	return c.cachedMeta(ctx, "min_date", table, "CAST(MIN(date) AS STRING)", "")
+}
+
+// LastExtractedAt retorna o instante da coleta mais recente (MAX(_extracted_at), UTC)
+// com cache TTL thread-safe. Muda a cada carga ou recarga, mesmo sem mudar o dia fechado.
+func (c *Client) LastExtractedAt(ctx context.Context, table string) (*string, error) {
+	return c.cachedMeta(ctx, "last_extracted_at", table, "FORMAT_TIMESTAMP('%FT%H:%M:%E6SZ', MAX(_extracted_at), 'UTC')", "")
 }
 
 // Ready testa conectividade com BigQuery (SELECT 1, 0 bytes, timeout 3s),
