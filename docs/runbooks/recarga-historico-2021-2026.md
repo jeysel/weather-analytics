@@ -8,6 +8,8 @@ Este roteiro executa o preenchimento das lacunas históricas identificadas em `m
 > - `weather_raw.open_meteo_daily` tinha expiração de partição de 60 dias. Ela foi removida depois da cópia de segurança; sem isso, os dias antigos recarregados sumiriam da camada bruta.
 > - As cópias em `backup_20261227` expiram sozinhas em 2027-02-25. Depois disso, as opções A e B do Passo 7 deixam de funcionar.
 
+> **Correção de 2026-12-28.** O horário de 08 a 27/04, o diário de 08 a 16/04 e as médias de 30 dias incompletas foram corrigidos depois da recarga ([spec 045](../specs/045-recarga-seletiva-historico/spec.md)). As cópias anteriores à correção são as tabelas `fix20261228_*` em `backup_20261227`. Restaurar as cópias de 2026-12-27 pela Opção B desfaz também esta correção.
+
 > **Regras de segurança**
 > - Execute no servidor do pipeline usando a configuração e credenciais já existentes lá (não crie credencial nova).
 > - **Nunca** use a tag `latest` durante a recarga: fixe a imagem pela tag do SHA curto publicado após o merge (`IMAGE=ghcr.io/jeysel/weather-pipeline:<SHA>`).
