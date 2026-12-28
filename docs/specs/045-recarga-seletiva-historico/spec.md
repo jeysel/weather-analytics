@@ -90,6 +90,21 @@ Nenhum período foi pulado. Os dias de 2021 a 2025 vindos da Archive API ficam c
 - Sem chaves duplicadas e sem temperatura ou chuva nula nas linhas novas. As 145 linhas de janeiro de 2021 dos cinco municípios sem 30 dias anteriores ficaram com médias móveis e anomalias nulas (REQ-11).
 - `dbt test` completo: 140 aprovados, 0 avisos, 0 erros.
 
+### Correção de abril de 2026 e das médias móveis (2026-12-28)
+Fonte: Historical Forecast API, 295 municípios, horas em `America/Sao_Paulo`. A nova coleta foi idêntica à que já estava na camada bruta, por isso as tabelas brutas não foram alteradas. As médias foram calculadas a partir do próprio `mart_climate__daily_facts`.
+
+| Tabela | Linhas alteradas |
+|---|---|
+| `mart_climate__daily_facts` | 21.102 regravadas (21.086 com valor diferente): 2.655 de 08 a 16/04, 17.307 com média incompleta (45 em comum) e 1.185 inseridas na recarga entre 17/04 e 15/05 |
+| `mart_climate__hourly_facts` | 140.715 linhas de 08 a 27/04 trocadas por 141.600 |
+| `mart_climate__alerts` | 1.127 novas, 431 removidas e 2.843 alteradas (66.324 → 67.020) |
+| `mart_climate__mesoregion_daily` | 630 |
+| `mart_climate__seasonal` | 1 (chuva média do outono: 4,29 → 4,31 mm/dia) |
+
+- Comparação linha a linha com a cópia feita antes: nada mudou fora das linhas previstas. Fora de 08 a 16/04, só mudaram as médias de 30 dias e as anomalias.
+- As 21.102 linhas têm 30 dias completos na janela. Sem chaves duplicadas.
+- Cópia de segurança: tabelas `fix20261228_*` em `backup_20261227`, com expiração em 2027-02-26.
+
 ### Comparação de SQL compilado (sem vs. com `backfill_*`)
 Validado offline com `dbt parse` (`dbt-core 1.12.8`, `dbt-bigquery 1.9.1`, `--network none`, `GCP_PROJECT_ID=<PROJETO>`):
 
@@ -136,7 +151,10 @@ Validado offline com `dbt parse` (`dbt-core 1.12.8`, `dbt-bigquery 1.9.1`, `--ne
 - [x] Roteiro operacional (`docs/runbooks/recarga-historico-2021-2026.md`) com backup, piloto, estimativa de bytes (< 10 GiB/passo), conferência antes/depois e rollback
 
 ## Decisões e pendências
-- **PENDENTE (decisão pós-medição):** dias imediatamente após cada lacuna (até 29 dias depois) têm média móvel de 30 dias calculada com menos de 30 observações. O roteiro inclui consulta de leitura para quantificar essas linhas; o recálculo (que exigiria atualizar linhas já consolidadas) fica como decisão futura do dono. Medição de 2026-12-27: 17.307 linhas dos 295 municípios, entre 2026-04-07 e 2026-08-18.
+- **Concluído em 2026-12-28:** médias de 30 dias incompletas após as lacunas (17.307 linhas, de 2026-04-07 a 2026-08-18) recalculadas. Resultado em "Correção de abril de 2026 e das médias móveis".
+- **PENDENTE (decisão do dono): outras 37.920 linhas com média de 30 dias divergente**, encontradas em 2026-12-28 e não alteradas. A média gravada não é igual à calculada com o próprio `mart_climate__daily_facts`:
+  - 8.438 linhas de 2026-05-18 a 2026-07-01: média calculada com a camada bruta recarregada em 2026-12-27, um pouco diferente dos dias já consolidados. Diferença média de até 0,1 °C na maior parte delas.
+  - 29.482 linhas de 2026-08-18 a 2026-11-25: a camada bruta expirava em 60 dias e a carga diária regrava os últimos 35 dias. Na última regravação de cada dia só restavam cerca de 25 dos 30 dias da janela. Diferença média de 0,3 a 0,4 °C, máxima de 1,3 °C. A causa acabou com a remoção da expiração em 2026-12-27.
 - **Concluído em 2026-12-27:** diagnóstico, cópia de segurança, piloto e recarga em blocos no BigQuery. Resultado na seção "Execução da recarga".
-- **PENDENTE (decisão do dono): horas em UTC em `mart_climate__hourly_facts`.** Defeito anterior à recarga, encontrado na conferência e não corrigido. Nos 295 municípios, as linhas de 2026-04-08 03h a 2026-04-17 02h e de 2026-04-21 03h a 2026-04-27 23h (112.395 linhas) têm `observed_at` três horas adiantado em relação à hora local; faltam as horas 0h a 2h de 2026-04-21 (885 linhas). `mart_climate__daily_facts` não foi agregada pelo dia UTC: a máxima, a mínima e a chuva batem com as horas recuadas em três horas. O diário de 2026-04-08 a 2026-04-16 (2.655 linhas) diverge da fonte atual por outro motivo, não determinado.
+- **Concluído em 2026-12-28:** horas em UTC de abril de 2026, 885 horas ausentes de 2026-04-21 e diário de 2026-04-08 a 2026-04-16 corrigidos.
 - **PENDENTE:** `xaxim` e `turvo` não têm dado horário de 2024-01 a 2026-03. Lacuna anterior à recarga, que só cobriu o horário das lacunas de 2026.
