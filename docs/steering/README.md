@@ -24,7 +24,7 @@ Specs com trabalho em aberto, na ordem sugerida. O detalhe fica na seção **Pen
 | [029](../specs/029-mart-sazonal/spec.md) | Medir bytes e registrar a primeira data do mart | credencial do BigQuery |
 | [032](../specs/032-readiness-bigquery/spec.md) | Definir quem monitora `/ready` e concluir os testes | — |
 | [034](../specs/034-avaliacao-periodo-sazonal/spec.md) | Confirmar se alguma ferramenta externa lê `dim_datas` | — |
-| [045](../specs/045-recarga-seletiva-historico/spec.md) | Decidir o recálculo de 37.920 médias de 30 dias (maio a novembro de 2026) e o horário de `xaxim` e `turvo` | decisão do dono |
+| [045](../specs/045-recarga-seletiva-historico/spec.md) | Decidir a correção das médias de 30 dias de 23 a 25/11/2026 (885 linhas) e o horário de `xaxim` e `turvo` | decisão do dono |
 | [046](../specs/046-testes-completude-historico/spec.md) | Elevar `test_mesoregion_daily_counts_match` para `error` | duas cargas diárias com 0 linhas |
 | [027](../specs/027-revisao-clustering/spec.md) | Avaliar o clustering dos marts (rascunho) | 026 |
 | [030](../specs/030-avaliacao-particao-mensal-hourly/spec.md) | Avaliar a partição mensal de `hourly_facts` (rascunho) | 026 e 027 |

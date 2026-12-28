@@ -105,6 +105,19 @@ Fonte: Historical Forecast API, 295 municípios, horas em `America/Sao_Paulo`. A
 - As 21.102 linhas têm 30 dias completos na janela. Sem chaves duplicadas.
 - Cópia de segurança: tabelas `fix20261228_*` em `backup_20261227`, com expiração em 2027-02-26.
 
+### Recálculo das demais médias de 30 dias (2026-12-28)
+Mesmo método, a partir do próprio `mart_climate__daily_facts`, sem coleta nova.
+
+| Tabela | Linhas alteradas |
+|---|---|
+| `mart_climate__daily_facts` | 37.920 (só médias de 30 dias e anomalias) |
+| `mart_climate__alerts` | 423 novas, 319 removidas e 4.660 alteradas (67.020 → 67.124) |
+| `mart_climate__mesoregion_daily` | 1.035 (só a anomalia) |
+| `mart_climate__seasonal` | 0 |
+
+- Conferência após a gravação: 0 médias divergentes nas 636.905 linhas desde 2021-01-30, todas com 30 dias na janela.
+- Cópia de segurança: tabelas `fix20261228b_*` em `backup_20261227`. Restaurar as cópias `fix20261228_*` desfaz também este recálculo.
+
 ### Comparação de SQL compilado (sem vs. com `backfill_*`)
 Validado offline com `dbt parse` (`dbt-core 1.12.8`, `dbt-bigquery 1.9.1`, `--network none`, `GCP_PROJECT_ID=<PROJETO>`):
 
@@ -152,9 +165,8 @@ Validado offline com `dbt parse` (`dbt-core 1.12.8`, `dbt-bigquery 1.9.1`, `--ne
 
 ## Decisões e pendências
 - **Concluído em 2026-12-28:** médias de 30 dias incompletas após as lacunas (17.307 linhas, de 2026-04-07 a 2026-08-18) recalculadas. Resultado em "Correção de abril de 2026 e das médias móveis".
-- **PENDENTE (decisão do dono): outras 37.920 linhas com média de 30 dias divergente**, encontradas em 2026-12-28 e não alteradas. A média gravada não é igual à calculada com o próprio `mart_climate__daily_facts`:
-  - 8.438 linhas de 2026-05-18 a 2026-07-01: média calculada com a camada bruta recarregada em 2026-12-27, um pouco diferente dos dias já consolidados. Diferença média de até 0,1 °C na maior parte delas.
-  - 29.482 linhas de 2026-08-18 a 2026-11-25: a camada bruta expirava em 60 dias e a carga diária regrava os últimos 35 dias. Na última regravação de cada dia só restavam cerca de 25 dos 30 dias da janela. Diferença média de 0,3 a 0,4 °C, máxima de 1,3 °C. A causa acabou com a remoção da expiração em 2026-12-27.
+- **Concluído em 2026-12-28:** outras 37.920 linhas com média de 30 dias divergente (2026-05-18 a 2026-11-25) recalculadas. Causas: 8.438 linhas até 2026-07-01 usaram a camada bruta recarregada, um pouco diferente dos dias consolidados; 29.482 linhas a partir de 2026-08-18 perderam parte da janela porque a camada bruta expirava em 60 dias e a carga regrava os últimos 35 dias.
+- **PENDENTE (decisão do dono): 885 linhas de 2026-11-23 a 2026-11-25 voltam a ficar divergentes na carga de 2026-12-29.** A camada bruta diária recente começa em 2026-10-28, e a carga regrava esses três dias com janelas de 27 a 29 dias (diferença de até 0,64 °C). Para evitar, inserir 2026-10-25 a 2026-10-27 em `weather_raw.open_meteo_daily` (885 linhas) antes da carga, ou recalcular as três datas a partir de 2027-01-01.
 - **Concluído em 2026-12-27:** diagnóstico, cópia de segurança, piloto e recarga em blocos no BigQuery. Resultado na seção "Execução da recarga".
 - **Concluído em 2026-12-28:** horas em UTC de abril de 2026, 885 horas ausentes de 2026-04-21 e diário de 2026-04-08 a 2026-04-16 corrigidos.
 - **PENDENTE:** `xaxim` e `turvo` não têm dado horário de 2024-01 a 2026-03. Lacuna anterior à recarga, que só cobriu o horário das lacunas de 2026.
