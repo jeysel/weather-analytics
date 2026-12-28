@@ -16,7 +16,7 @@ Specs com trabalho em aberto, na ordem sugerida. O detalhe fica na seção **Pen
 
 | Spec | O que falta | Depende de |
 |---|---|---|
-| [039](../specs/039-dia-fechado-janela-hora-local/spec.md) – [043](../specs/043-paginas-publicas-municipios-seo/spec.md) | Conferir em staging com dados reais do BigQuery e atualizar `docs/images/home-weather.png` com captura real | staging + BigQuery |
+| [039](../specs/039-dia-fechado-janela-hora-local/spec.md) – [043](../specs/043-paginas-publicas-municipios-seo/spec.md) | Conferir em staging com dados reais do BigQuery | staging + BigQuery |
 | [026](../specs/026-testes-dados-endpoints/spec.md) | Comparação de resultados contra o BigQuery e asserções de valor | — |
 | [033](../specs/033-filtro-particao-relatorio-mensal/spec.md) | Medir bytes do relatório mensal | credencial do BigQuery |
 | [031](../specs/031-relatorio-cidade-grouping-sets/spec.md) | Medir bytes e tempo do relatório por cidade | credencial do BigQuery |

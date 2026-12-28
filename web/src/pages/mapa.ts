@@ -3,7 +3,7 @@
 
 import { setPageMetaDate } from "../components/page-header";
 import { mountPeriodControl } from "../components/period-control";
-import { buildRoundedPieces, renderSCMap } from "../components/sc-map";
+import { buildIntegerPieces, buildRoundedPieces, renderSCMap } from "../components/sc-map";
 import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
 import { downloadCSV, renderTable, type RowDef } from "../components/table";
 import { fmt1, fmtInt, formatarDataISO, slugifyCity } from "../format";
@@ -260,12 +260,10 @@ export function initMapa(): void {
     }
 
     // Mapa
-    const pieces = buildRoundedPieces(
-      rows.map((r) => r.value),
-      m.scale,
-      m.unit,
-      { integer: m.integer, floorZero: indicador === "chuva" || indicador === "seca" },
-    );
+    const values = rows.map((r) => r.value);
+    const pieces = m.integer
+      ? buildIntegerPieces(values, m.scale, { one: "dia", many: "dias" })
+      : buildRoundedPieces(values, m.scale, m.unit, { floorZero: indicador === "chuva" });
     void renderSCMap({
       chartId: "mapa-canvas",
       legendId: "mapa-legenda",

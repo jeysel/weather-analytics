@@ -119,7 +119,11 @@ func (s *Service) registerCidadesResumoEDiasSemChuva(api huma.API) {
 			}, nil
 		}
 
-		resp, err := s.cidadeResumoCache.Do(ctx, *anchorStr, in.City, func() (CidadeResumoResponse, error) {
+		cacheGen, err := s.cacheAnchor(ctx, *anchorStr)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := s.cidadeResumoCache.Do(ctx, cacheGen, in.City, func() (CidadeResumoResponse, error) {
 			tbl, err := s.bq.Tbl(tableDaily, false)
 			if err != nil {
 				return CidadeResumoResponse{}, huma.Error500InternalServerError("erro montando tabela", err)
@@ -161,7 +165,11 @@ func (s *Service) registerCidadesResumoEDiasSemChuva(api huma.API) {
 			}, nil
 		}
 
-		resp, err := s.diasSemChuvaCache.Do(ctx, *anchorStr, "all", func() (DiasSemChuvaResponse, error) {
+		cacheGen, err := s.cacheAnchor(ctx, *anchorStr)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := s.diasSemChuvaCache.Do(ctx, cacheGen, "all", func() (DiasSemChuvaResponse, error) {
 			tbl, err := s.bq.Tbl(tableDaily, false)
 			if err != nil {
 				return DiasSemChuvaResponse{}, huma.Error500InternalServerError("erro montando tabela", err)

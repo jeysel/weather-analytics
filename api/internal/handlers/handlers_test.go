@@ -20,6 +20,10 @@ import (
 type fakeBQ struct {
 	maxDates map[string]*string
 	minDates map[string]*string
+	// maxDatesFn, quando definido, substitui maxDates.
+	maxDatesFn func() *string
+	// extractedFn devolve o last_extracted_at vigente (nil = sem valor).
+	extractedFn func() *string
 	queryFn  func(sql string, params map[string]any, dest any) error
 }
 
@@ -39,11 +43,21 @@ func (f *fakeBQ) QueryInto(_ context.Context, sql string, params map[string]any,
 }
 
 func (f *fakeBQ) MaxDate(_ context.Context, table string) (*string, error) {
+	if f.maxDatesFn != nil {
+		return f.maxDatesFn(), nil
+	}
 	return f.maxDates[table], nil
 }
 
 func (f *fakeBQ) MinDate(_ context.Context, table string) (*string, error) {
 	return f.minDates[table], nil
+}
+
+func (f *fakeBQ) LastExtractedAt(_ context.Context, _ string) (*string, error) {
+	if f.extractedFn == nil {
+		return nil, nil
+	}
+	return f.extractedFn(), nil
 }
 
 func (f *fakeBQ) Ready(_ context.Context) error { return nil }

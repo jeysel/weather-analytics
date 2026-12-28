@@ -56,11 +56,7 @@ type Service struct {
 	hourlyCities []string
 	cidadesMeta  []CidadeMeta
 
-	homeMu       sync.Mutex
-	homeCacheKey string
-	homeCacheVal *HomeResumoResponse
-	homeInFlight *homeFlight
-
+	homeResumoCache   anchorCache[*HomeResumoResponse]
 	cidadeResumoCache anchorCache[CidadeResumoResponse]
 	diasSemChuvaCache anchorCache[DiasSemChuvaResponse]
 	extremosMunCache  anchorCache[ExtremosMunicipiosResponse]
@@ -183,6 +179,19 @@ func (s *Service) closedAnchorDate(ctx context.Context) (*string, civil.Date, er
 		return nil, civil.Date{}, huma.Error500InternalServerError("data âncora inválida", err)
 	}
 	return anchor, cd, nil
+}
+
+// cacheAnchor compõe a geração dos caches por dia fechado: a data-âncora mais o
+// instante da última coleta, para uma recarga no mesmo dia descartar os valores antigos.
+func (s *Service) cacheAnchor(ctx context.Context, anchor string) (string, error) {
+	extracted, err := s.bq.LastExtractedAt(ctx, tableDaily)
+	if err != nil {
+		return "", huma.Error500InternalServerError("erro consultando last_extracted_at", err)
+	}
+	if extracted == nil {
+		return anchor, nil
+	}
+	return anchor + "|" + *extracted, nil
 }
 
 func (s *Service) anchorDate(ctx context.Context, _ string) (*string, any, error) {

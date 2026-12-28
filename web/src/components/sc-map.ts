@@ -3,9 +3,9 @@
 
 import { attachChartA11y, echarts, setChartOption } from "../charts";
 import { fmt1, fmtInt, fmtSigned, slugifyCity } from "../format";
-import { buildRoundedPieces, type MapPiece } from "./map-scale";
+import { buildIntegerPieces, buildRoundedPieces, type MapPiece } from "./map-scale";
 
-export { buildRoundedPieces, type MapPiece };
+export { buildIntegerPieces, buildRoundedPieces, type MapPiece };
 
 export interface SCMapDatum {
   name: string;

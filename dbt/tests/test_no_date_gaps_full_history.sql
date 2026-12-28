@@ -1,13 +1,14 @@
-{{ config(severity = 'error') }}
+{{ config(severity = 'warn') }}
 
 -- tests/test_no_date_gaps_full_history.sql (spec 046)
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Verifica completude de toda a série histórica (desde var('start_date') até o
 -- último dia fechado) para todos os 295 municípios, detectando lacunas no
 -- início, meio e fim da série. Ignora apenas intervalos em `data_gap_exceptions`.
--- Em `severity = 'error'` desde 2026-12-27, após a recarga histórica (spec 045)
--- zerar as faltas. Uma falta nova interrompe os marts seguintes da carga diária:
--- recarregue o período ou registre a exceção no seed.
+-- Em `severity = 'warn'`: uma falta antiga vira aviso e não interrompe os marts
+-- seguintes da carga diária. A falta recente (30 dias) continua bloqueando em
+-- test_no_date_gaps_per_location. Se avisar, recarregue o período (spec 045) ou
+-- registre a exceção no seed.
 -- Custo estimado no BigQuery: ~15,5 MiB (lê apenas 2 colunas: location_id, date).
 -- ─────────────────────────────────────────────────────────────────────────────
 

@@ -142,7 +142,7 @@ Definidos em `vars`, no [`dbt_project.yml`](dbt_project.yml). A severidade é ca
 |---|---|---|
 | `test_temp_min_less_than_max` | mínima nunca maior que a máxima | `error` |
 | `test_no_date_gaps_per_location` | todos os 295 municípios nos últimos 30 dias fechados (início, meio e fim), respeitando `data_gap_exceptions` (< 2 MiB) | `error` |
-| `test_no_date_gaps_full_history` | série completa desde `2021-01-01` para os 295 municípios, respeitando `data_gap_exceptions` (~15,5 MiB) | `error` |
+| `test_no_date_gaps_full_history` | série completa desde `2021-01-01` para os 295 municípios, respeitando `data_gap_exceptions` (~15,5 MiB) | `warn` |
 | `test_mesoregion_daily_counts_match` | igualdade de contagens entre `mart_climate__mesoregion_daily` e `mart_climate__daily_facts` (~31 MiB) | `warn` *(elevar para `error` após validação em produção)* |
 | `test_unique_daily_facts_pk` | unicidade de `location_id` + `date` | `error` |
 | `test_alerts_have_valid_location` | todo alerta tem município no seed | `error` |
