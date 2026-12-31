@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"cloud.google.com/go/bigquery"
+	"cloud.google.com/go/civil"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/jeysel/weather-analytics/api/internal/bq"
@@ -63,7 +64,7 @@ func (s *Service) registerRelatorioExtremos(api huma.API) {
 		Tags:        []string{"relatorio-extremos"},
 		Deprecated:  true,
 	}, func(ctx context.Context, in *relatorioExtremosInput) (*struct{ Body RelatorioExtremosResponse }, error) {
-		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
+		anchorStr, anchorDate, err := s.closedAnchorDate(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -74,38 +75,53 @@ func (s *Service) registerRelatorioExtremos(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		tbl, err := s.bq.Tbl(tableDaily, false)
+		cacheGen, err := s.cacheAnchor(ctx, *anchorStr)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("erro montando tabela", err)
+			return nil, err
 		}
-		var rows []extremosBQRow
-		if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
-			SELECT
-			  MAX_BY(STRUCT(city_name, date, ROUND(temp_max_c, 1) AS valor), temp_max_c)               AS maior_temp_max,
-			  MIN_BY(STRUCT(city_name, date, ROUND(temp_min_c, 1) AS valor), temp_min_c)               AS menor_temp_min,
-			  MAX_BY(STRUCT(city_name, date, ROUND(temp_amplitude_c, 1) AS valor), temp_amplitude_c)   AS maior_amplitude,
-			  MAX_BY(STRUCT(city_name, date, ROUND(precipitation_mm, 1) AS valor), precipitation_mm)   AS maior_precip,
-			  MAX_BY(STRUCT(city_name, date, ROUND(wind_speed_max_kmh, 1) AS valor), wind_speed_max_kmh) AS maior_vento,
-			  MAX_BY(STRUCT(city_name, date, ROUND(uv_index_max, 1) AS valor), uv_index_max)           AS maior_uv
-			FROM %s
-			WHERE %s
-			  %s
-		`, tbl, dateWindowClause("date", "dias"), clause), mergeParams(map[string]any{"max_date": anchorDate, "dias": int64(in.Dias)}, mesoParams), &rows); err != nil {
-			return nil, huma.Error500InternalServerError("erro consultando extremos", err)
+		cacheKey := fmt.Sprintf("%d|%s", in.Dias, in.Meso)
+		resp, err := s.relExtremosCache.Do(ctx, cacheGen, cacheKey, func() (RelatorioExtremosResponse, error) {
+			return s.computeRelatorioExtremos(ctx, anchorDate, in.Dias, clause, mesoParams)
+		})
+		if err != nil {
+			return nil, err
 		}
-
-		var r extremosBQRow
-		if len(rows) > 0 {
-			r = rows[0]
-		}
-		out := []ExtremoRow{
-			makeExtremoRow("Maior temperatura máxima (°C)", r.MaiorTempMax),
-			makeExtremoRow("Menor temperatura mínima (°C)", r.MenorTempMin),
-			makeExtremoRow("Maior amplitude térmica (°C)", r.MaiorAmplitude),
-			makeExtremoRow("Maior precipitação em 24 h (mm)", r.MaiorPrecip),
-			makeExtremoRow("Maior velocidade do vento (km/h)", r.MaiorVento),
-			makeExtremoRow("Maior índice UV", r.MaiorUV),
-		}
-		return &struct{ Body RelatorioExtremosResponse }{Body: RelatorioExtremosResponse{Rows: out}}, nil
+		return &struct{ Body RelatorioExtremosResponse }{Body: resp}, nil
 	})
+}
+
+func (s *Service) computeRelatorioExtremos(ctx context.Context, anchorDate civil.Date, dias int, clause string, mesoParams map[string]any) (RelatorioExtremosResponse, error) {
+	tbl, err := s.bq.Tbl(tableDaily, false)
+	if err != nil {
+		return RelatorioExtremosResponse{}, huma.Error500InternalServerError("erro montando tabela", err)
+	}
+	var rows []extremosBQRow
+	if err := s.bq.QueryInto(ctx, fmt.Sprintf(`
+		SELECT
+		  MAX_BY(STRUCT(city_name, date, ROUND(temp_max_c, 1) AS valor), temp_max_c)               AS maior_temp_max,
+		  MIN_BY(STRUCT(city_name, date, ROUND(temp_min_c, 1) AS valor), temp_min_c)               AS menor_temp_min,
+		  MAX_BY(STRUCT(city_name, date, ROUND(temp_amplitude_c, 1) AS valor), temp_amplitude_c)   AS maior_amplitude,
+		  MAX_BY(STRUCT(city_name, date, ROUND(precipitation_mm, 1) AS valor), precipitation_mm)   AS maior_precip,
+		  MAX_BY(STRUCT(city_name, date, ROUND(wind_speed_max_kmh, 1) AS valor), wind_speed_max_kmh) AS maior_vento,
+		  MAX_BY(STRUCT(city_name, date, ROUND(uv_index_max, 1) AS valor), uv_index_max)           AS maior_uv
+		FROM %s
+		WHERE %s
+		  %s
+	`, tbl, dateWindowClause("date", "dias"), clause), mergeParams(map[string]any{"max_date": anchorDate, "dias": int64(dias)}, mesoParams), &rows); err != nil {
+		return RelatorioExtremosResponse{}, huma.Error500InternalServerError("erro consultando extremos", err)
+	}
+
+	var r extremosBQRow
+	if len(rows) > 0 {
+		r = rows[0]
+	}
+	out := []ExtremoRow{
+		makeExtremoRow("Maior temperatura máxima (°C)", r.MaiorTempMax),
+		makeExtremoRow("Menor temperatura mínima (°C)", r.MenorTempMin),
+		makeExtremoRow("Maior amplitude térmica (°C)", r.MaiorAmplitude),
+		makeExtremoRow("Maior precipitação em 24 h (mm)", r.MaiorPrecip),
+		makeExtremoRow("Maior velocidade do vento (km/h)", r.MaiorVento),
+		makeExtremoRow("Maior índice UV", r.MaiorUV),
+	}
+	return RelatorioExtremosResponse{Rows: out}, nil
 }

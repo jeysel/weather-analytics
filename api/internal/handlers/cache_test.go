@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +13,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/bigquery"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
 )
 
 // homeCacheFake devolve um fake cuja Home reflete `temp` na semana atual, com
@@ -115,6 +119,8 @@ func TestClosedDayCachesRefreshOnSameDayReload(t *testing.T) {
 		"dias-sem-chuva":  "/api/v1/precipitacao/dias-sem-chuva",
 		"extremos/mun":    "/api/v1/extremos/municipios?days=30",
 		"extremos/record": "/api/v1/extremos/recordes",
+		"rel/macro":       "/api/v1/relatorio-macrorregiao/dados?dias=30",
+		"rel/extremos":    "/api/v1/relatorio-extremos/dados?dias=30&meso=Norte",
 	}
 	for name, path := range paths {
 		t.Run(name, func(t *testing.T) {
@@ -151,5 +157,96 @@ func TestClosedDayCachesRefreshOnSameDayReload(t *testing.T) {
 				t.Fatal("recarga no mesmo dia deveria descartar o cache")
 			}
 		})
+	}
+}
+
+func TestAnchorCacheRespectsLimit(t *testing.T) {
+	c := anchorCache[int]{limit: 3}
+	for i := 0; i < 10; i++ {
+		got, err := c.Do(context.Background(), "v1", fmt.Sprint(i), func() (int, error) { return i, nil })
+		if err != nil || got != i {
+			t.Fatalf("chave %d devolveu %d, %v", i, got, err)
+		}
+	}
+	if len(c.items) != 3 {
+		t.Fatalf("esperadas 3 entradas, obtidas %d", len(c.items))
+	}
+	if _, ok := c.Get("v1", "9"); !ok {
+		t.Fatal("a entrada mais recente deveria estar no cache")
+	}
+}
+
+func TestRefreshWarmsHomeAndRetriesAfterFailure(t *testing.T) {
+	f := &homeCacheFake{anchor: "2026-12-26", extracted: "v1", temp: 21.5}
+	runner := f.runner()
+	var refreshes atomic.Int32
+	runner.refreshFn = func() error {
+		if refreshes.Add(1) == 1 {
+			return errors.New("BigQuery fora do ar")
+		}
+		return nil
+	}
+	r := chi.NewRouter()
+	svc := NewService(runner)
+	svc.RegisterAll(humachi.New(r, NewHumaConfig()))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		svc.RunRefresher(ctx, time.Hour, time.Millisecond)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for f.weekCalls.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if refreshes.Load() != 2 || f.weekCalls.Load() != 1 {
+		t.Fatalf("esperadas 2 renovações e 1 cálculo, obtidos %d e %d", refreshes.Load(), f.weekCalls.Load())
+	}
+	if code, body := getHome(r); code != 200 || !strings.Contains(body, "21.5") {
+		t.Fatalf("home aquecida inesperada: %d %s", code, body)
+	}
+	if got := f.weekCalls.Load(); got != 1 {
+		t.Fatalf("o visitante deveria usar o cache aquecido, cálculos: %d", got)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a rotina deveria parar com o contexto")
+	}
+}
+
+func TestCacheControlHeaders(t *testing.T) {
+	status := http.StatusOK
+	h := CacheControl(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+		}
+		_, _ = w.Write([]byte("x"))
+	}))
+	cases := []struct {
+		path   string
+		status int
+		want   string
+	}{
+		{"/api/v1/home/resumo", 200, publicAPICacheControl},
+		{"/api/v1/home/resumo", 404, "no-store"},
+		{"/api/v1/home/resumo", 422, "no-store"},
+		{"/api/v1/home/resumo", 500, "no-store"},
+		{"/api/v1/ref/pipeline-health", 200, "no-store"},
+		{"/health", 200, "no-store"},
+		{"/ready", 200, "no-store"},
+		{"/ready", 503, "no-store"},
+		{"/", 200, ""},
+		{"/temperatura", 308, ""},
+	}
+	for _, tc := range cases {
+		status = tc.status
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if got := rec.Header().Get("Cache-Control"); got != tc.want || rec.Code != tc.status {
+			t.Errorf("%s (%d): Cache-Control %q, esperado %q", tc.path, rec.Code, got, tc.want)
+		}
 	}
 }

@@ -19,6 +19,7 @@ const (
 	APIVersion          = "1.2.0"
 	rainDayThresholdMM  = 1.0
 	maxServingQueryRows = 10_000
+	reportCacheLimit    = 64 // entradas por relatório, para caber na memória do pod
 
 	tableDaily     = "mart_climate__daily_facts"
 	tableMesoDaily = "mart_climate__mesoregion_daily"
@@ -61,11 +62,17 @@ type Service struct {
 	diasSemChuvaCache anchorCache[DiasSemChuvaResponse]
 	extremosMunCache  anchorCache[ExtremosMunicipiosResponse]
 	extremosRecCache  anchorCache[ExtremosRecordesResponse]
+	relMacroCache     anchorCache[RelatorioMacrorregiaoResponse]
+	relExtremosCache  anchorCache[RelatorioExtremosResponse]
 }
 
 // NewService instancia o serviço de handlers.
 func NewService(runner bq.QueryRunner) *Service {
-	return &Service{bq: runner}
+	return &Service{
+		bq:               runner,
+		relMacroCache:    anchorCache[RelatorioMacrorregiaoResponse]{limit: reportCacheLimit},
+		relExtremosCache: anchorCache[RelatorioExtremosResponse]{limit: reportCacheLimit},
+	}
 }
 
 // RegisterAll registra todos os domínios /api/v1/* no Huma v2.
