@@ -61,7 +61,7 @@ A Cloudflare só guarda JSON com uma Cache Rule na zona `jeysel.dev` (elegível,
 ## Tasks
 - [x] T1 — Testes que falham hoje: metadado vencido não bloqueia o pedido; falha na renovação mantém o valor; relatório repetido não consulta de novo; `Cache-Control` em 200, 4xx e 5xx.
 - [x] T2 — Implementar REQ-1 a REQ-6 com `go test -race ./...` verde.
-- [ ] T3 — ~~Validar em staging~~ (feito, abaixo), promover com autorização do dono e medir de fora: `/api/v1/home/resumo` com `cf-cache-status: HIT` na segunda chamada e `/ready` nunca em `HIT`.
+- [x] T3 — Validar em staging, promover com autorização do dono e medir de fora: `/api/v1/home/resumo` com `cf-cache-status: HIT` na segunda chamada e `/ready` nunca em `HIT`.
 - [x] T4 — Atualizar `docs/steering/weather-analytics.md`.
 
 ## Validação em staging (31/12/2026, imagem `76a7a05`)
@@ -71,6 +71,18 @@ A Cloudflare só guarda JSON com uma Cache Rule na zona `jeysel.dev` (elegível,
 - Quatro rotas comparadas com a produção (`43213f9`): respostas idênticas.
 - Memória do pod: 11 Mi de 64 Mi.
 - Falta conferir: bytes faturados por dia da renovação.
+
+## Em produção (31/12/2026, 13h04, commit `c3e825e`)
+Medido de fora, dois pedidos por rota:
+
+| Rota | 1º pedido | 2º pedido |
+|---|---|---|
+| `/api/v1/home/resumo` | `MISS`, 0,22 s | `HIT`, 0,05 s |
+| `/api/v1/relatorio-macrorregiao/dados` | `MISS`, 1,64 s | `HIT`, 0,04 s |
+| `/api/v1/relatorio-extremos/dados` | `MISS`, 0,76 s | `HIT`, 0,03 s |
+
+- `/ready` e `/health` em `DYNAMIC`; `pipeline-health` e 404 em `BYPASS`; todos com `no-store`.
+- Volta: reverter `c3e825e` e sincronizar de novo (imagem `43213f9`).
 
 ## Fora do escopo
 - Reescrever as consultas ou mudar os marts.
