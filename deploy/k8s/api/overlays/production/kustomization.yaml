@@ -19,6 +19,6 @@ replicas:
 images:
   - name: ghcr.io/jeysel/weather-analytics/api
     newName: ghcr.io/jeysel/weather-analytics/api
-    # Promovido em 2026-12-28 — 43213f9 (caches renovados a cada coleta e legenda de dias sem chuva).
-    # Versão anterior em produção (rollback): ghcr.io/jeysel/weather-analytics/api:888b9b3.
-    newTag: "43213f9"
+    # Promovido em 2026-12-31 — 76a7a05 (metadados renovados em segundo plano e cache na borda, spec 047).
+    # Versão anterior em produção (rollback): ghcr.io/jeysel/weather-analytics/api:43213f9.
+    newTag: "76a7a05"
