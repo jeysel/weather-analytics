@@ -54,6 +54,7 @@ func main() {
 
 	router := chi.NewRouter()
 	router.Use(middleware.RealIP)
+	router.Use(handlers.CacheControl)
 	router.Use(middleware.Recoverer)
 
 	renderer.RegisterRoutes(router)
@@ -84,6 +85,9 @@ func main() {
 			os.Exit(1)
 		}
 	}()
+
+	// Renova os metadados e aquece a Home sem bloquear o boot (spec 047).
+	go svc.RunRefresher(ctx, handlers.RefreshInterval, handlers.RefreshRetry)
 
 	<-ctx.Done()
 	slog.Info("Encerrando servidor...")

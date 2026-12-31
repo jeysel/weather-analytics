@@ -24,7 +24,9 @@ type fakeBQ struct {
 	maxDatesFn func() *string
 	// extractedFn devolve o last_extracted_at vigente (nil = sem valor).
 	extractedFn func() *string
-	queryFn  func(sql string, params map[string]any, dest any) error
+	// refreshFn simula a renovação em segundo plano (nil = sucesso).
+	refreshFn func() error
+	queryFn   func(sql string, params map[string]any, dest any) error
 }
 
 func (f *fakeBQ) Tbl(name string, seeds bool) (string, error) {
@@ -58,6 +60,13 @@ func (f *fakeBQ) LastExtractedAt(_ context.Context, _ string) (*string, error) {
 		return nil, nil
 	}
 	return f.extractedFn(), nil
+}
+
+func (f *fakeBQ) RefreshMeta(_ context.Context, _ string) error {
+	if f.refreshFn == nil {
+		return nil
+	}
+	return f.refreshFn()
 }
 
 func (f *fakeBQ) Ready(_ context.Context) error { return nil }

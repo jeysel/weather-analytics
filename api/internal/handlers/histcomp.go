@@ -215,6 +215,7 @@ type cacheFlight[T any] struct {
 // O valor só é gravado após o sucesso do cálculo. Quando a âncora muda, todo o mapa anterior é descartado automaticamente.
 type anchorCache[T any] struct {
 	mu       sync.Mutex
+	limit    int // máximo de entradas por âncora; 0 = sem limite
 	anchor   string
 	items    map[string]T
 	inFlight map[string]*cacheFlight[T]
@@ -238,6 +239,17 @@ func (c *anchorCache[T]) Set(anchor, key string, val T) {
 		c.anchor = anchor
 		c.items = make(map[string]T)
 		c.inFlight = make(map[string]*cacheFlight[T])
+	}
+	c.store(key, val)
+}
+
+// store grava o valor respeitando o limite de entradas; exige c.mu travado.
+func (c *anchorCache[T]) store(key string, val T) {
+	if _, exists := c.items[key]; !exists && c.limit > 0 && len(c.items) >= c.limit {
+		for old := range c.items {
+			delete(c.items, old)
+			break
+		}
 	}
 	c.items[key] = val
 }
@@ -282,7 +294,7 @@ func (c *anchorCache[T]) Do(ctx context.Context, anchor, key string, fn func() (
 			if c.items == nil {
 				c.items = make(map[string]T)
 			}
-			c.items[key] = val
+			c.store(key, val)
 		}
 		delete(c.inFlight, key)
 	}

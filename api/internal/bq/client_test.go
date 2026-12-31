@@ -286,3 +286,66 @@ func TestLogQueryMetricsSafeAndWarnsAbove10k(t *testing.T) {
 		t.Fatalf("log WARN >10k linhas ausente: %s", out)
 	}
 }
+
+func TestRefreshMetaReplacesTogetherAndKeepsLastOnFailure(t *testing.T) {
+	const table = "mart_climate__daily_facts"
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	cl := NewClient(config.Config{GCPProject: "proj-test", BQDataset: "marts", MetaTTL: 5 * time.Minute})
+	cl.nowFunc = func() time.Time { return now }
+	blocking := 0
+	cl.metaQueryFn = func(_ context.Context, _ string) (*string, error) {
+		blocking++
+		return nil, errors.New("o visitante não deveria consultar")
+	}
+	str := func(s string) bigquery.NullString { return bigquery.NullString{StringVal: s, Valid: true} }
+	var fail error
+	snap := metaSnapshot{MaxDate: str("2026-12-30"), MinDate: str("2021-01-01"), LastExtracted: str("v1")}
+	cl.metaSnapFn = func(_ context.Context, sql string) (metaSnapshot, error) {
+		if !containsSubstr(sql, "IF("+ClosedDayWhereClause+", date, NULL)") {
+			t.Fatalf("esperado filtro de dia fechado: %s", sql)
+		}
+		return snap, fail
+	}
+	check := func(wantMax, wantExtracted string) {
+		t.Helper()
+		ctx := context.Background()
+		maxD, err1 := cl.MaxDate(ctx, table)
+		minD, err2 := cl.MinDate(ctx, table)
+		ext, err3 := cl.LastExtractedAt(ctx, table)
+		if err1 != nil || err2 != nil || err3 != nil || *maxD != wantMax || *minD != "2021-01-01" || *ext != wantExtracted {
+			t.Fatalf("metadados inesperados: %v %v %v (%v %v %v)", maxD, minD, ext, err1, err2, err3)
+		}
+	}
+
+	if err := cl.RefreshMeta(context.Background(), table); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(29 * time.Minute) // além do MetaTTL
+	check("2026-12-30", "v1")
+
+	fail = errors.New("BigQuery fora do ar")
+	if err := cl.RefreshMeta(context.Background(), table); err == nil {
+		t.Fatal("a falha deveria ser devolvida")
+	}
+	check("2026-12-30", "v1")
+
+	fail, snap = nil, metaSnapshot{}
+	if err := cl.RefreshMeta(context.Background(), table); err == nil {
+		t.Fatal("tabela vazia não deveria apagar os metadados")
+	}
+	check("2026-12-30", "v1")
+
+	snap = metaSnapshot{MaxDate: str("2026-12-31"), MinDate: str("2021-01-01"), LastExtracted: str("v2")}
+	if err := cl.RefreshMeta(context.Background(), table); err != nil {
+		t.Fatal(err)
+	}
+	check("2026-12-31", "v2")
+	if blocking != 0 {
+		t.Fatalf("esperadas 0 consultas no pedido, obtidas %d", blocking)
+	}
+
+	now = now.Add(MetaMaxStale + time.Second)
+	if _, err := cl.MaxDate(context.Background(), table); err == nil || blocking != 1 {
+		t.Fatal("depois de MetaMaxStale o pedido deveria voltar a consultar")
+	}
+}

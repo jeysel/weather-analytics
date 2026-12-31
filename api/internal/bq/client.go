@@ -25,13 +25,17 @@ type QueryRunner interface {
 	MaxDate(ctx context.Context, table string) (*string, error)
 	MinDate(ctx context.Context, table string) (*string, error)
 	LastExtractedAt(ctx context.Context, table string) (*string, error)
+	RefreshMeta(ctx context.Context, table string) error
 	Ready(ctx context.Context) error
 	Close() error
 }
 
 const (
-	ReadySuccessTTL  = 60 * time.Second
-	ReadyFailureTTL  = 15 * time.Second
+	ReadySuccessTTL = 60 * time.Second
+	ReadyFailureTTL = 15 * time.Second
+	// MetaMaxStale é por quanto tempo o valor renovado em segundo plano vale se as
+	// renovações seguintes falharem; depois disso a consulta volta a ser feita no pedido.
+	MetaMaxStale     = 6 * time.Hour
 	ReadyTimeout     = 3 * time.Second
 	MaxQueryRowsWarn = 10_000
 )
@@ -82,6 +86,7 @@ type Client struct {
 	metaCache   map[string]cacheEntry
 	nowFunc     func() time.Time
 	metaQueryFn func(ctx context.Context, sql string) (*string, error)
+	metaSnapFn  func(ctx context.Context, sql string) (metaSnapshot, error)
 
 	readyMu      sync.Mutex
 	readyExpires time.Time
@@ -255,10 +260,11 @@ func (c *Client) cachedMeta(ctx context.Context, kind, table, expr, whereClause 
 	}
 
 	if c.cfg.MetaTTL > 0 {
+		expires := now.Add(c.cfg.MetaTTL)
 		c.metaMu.Lock()
-		c.metaCache[key] = cacheEntry{
-			expiresAt: now.Add(c.cfg.MetaTTL),
-			value:     cloneStrPtr(val),
+		// Não encurta a validade gravada por RefreshMeta durante esta consulta.
+		if cur, ok := c.metaCache[key]; !ok || cur.expiresAt.Before(expires) {
+			c.metaCache[key] = cacheEntry{expiresAt: expires, value: cloneStrPtr(val)}
 		}
 		c.metaMu.Unlock()
 	}
@@ -268,6 +274,8 @@ func (c *Client) cachedMeta(ctx context.Context, kind, table, expr, whereClause 
 // ClosedDayWhereClause define o dia fechado ancorado no dado gravado (spec 039):
 // exclui o dia corrente cuja coleta roda pela manhã com previsão parcial.
 const ClosedDayWhereClause = "date < DATE(_extracted_at, 'America/Sao_Paulo')"
+
+const lastExtractedExpr = "FORMAT_TIMESTAMP('%FT%H:%M:%E6SZ', MAX(_extracted_at), 'UTC')"
 
 // MaxDate retorna o maior date fechado (para mart_climate__daily_facts) ou MAX(date)
 // em formato "YYYY-MM-DD" com cache TTL thread-safe.
@@ -287,7 +295,59 @@ func (c *Client) MinDate(ctx context.Context, table string) (*string, error) {
 // LastExtractedAt retorna o instante da coleta mais recente (MAX(_extracted_at), UTC)
 // com cache TTL thread-safe. Muda a cada carga ou recarga, mesmo sem mudar o dia fechado.
 func (c *Client) LastExtractedAt(ctx context.Context, table string) (*string, error) {
-	return c.cachedMeta(ctx, "last_extracted_at", table, "FORMAT_TIMESTAMP('%FT%H:%M:%E6SZ', MAX(_extracted_at), 'UTC')", "")
+	return c.cachedMeta(ctx, "last_extracted_at", table, lastExtractedExpr, "")
+}
+
+type metaSnapshot struct {
+	MaxDate       bigquery.NullString `bigquery:"max_date"`
+	MinDate       bigquery.NullString `bigquery:"min_date"`
+	LastExtracted bigquery.NullString `bigquery:"last_extracted_at"`
+}
+
+// RefreshMeta lê em uma única consulta os metadados que MaxDate, MinDate e
+// LastExtractedAt devolvem e os troca juntos no cache (spec 047). Em caso de erro,
+// ou se a tabela vier vazia, os valores anteriores são mantidos.
+func (c *Client) RefreshMeta(ctx context.Context, table string) error {
+	tblRef, err := c.Tbl(table, false)
+	if err != nil {
+		return err
+	}
+	maxExpr := "date"
+	if table == "mart_climate__daily_facts" {
+		maxExpr = "IF(" + ClosedDayWhereClause + ", date, NULL)"
+	}
+	sql := fmt.Sprintf("SELECT CAST(MAX(%s) AS STRING) AS max_date, CAST(MIN(date) AS STRING) AS min_date, %s AS last_extracted_at FROM %s",
+		maxExpr, lastExtractedExpr, tblRef)
+
+	var snap metaSnapshot
+	if c.metaSnapFn != nil {
+		if snap, err = c.metaSnapFn(ctx, sql); err != nil {
+			return err
+		}
+	} else {
+		var rows []metaSnapshot
+		if err := c.QueryInto(WithQueryOp(ctx, "meta_refresh"), sql, nil, &rows); err != nil {
+			return err
+		}
+		if len(rows) > 0 {
+			snap = rows[0]
+		}
+	}
+	if !snap.MaxDate.Valid || !snap.MinDate.Valid || !snap.LastExtracted.Valid {
+		return fmt.Errorf("metadados incompletos em %s", table)
+	}
+
+	expires := c.nowFunc().Add(MetaMaxStale)
+	c.metaMu.Lock()
+	defer c.metaMu.Unlock()
+	for kind, val := range map[string]string{
+		"max_date":          snap.MaxDate.StringVal,
+		"min_date":          snap.MinDate.StringVal,
+		"last_extracted_at": snap.LastExtracted.StringVal,
+	} {
+		c.metaCache[kind+":"+table] = cacheEntry{expiresAt: expires, value: &val}
+	}
+	return nil
 }
 
 // Ready testa conectividade com BigQuery (SELECT 1, 0 bytes, timeout 3s),

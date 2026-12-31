@@ -1,0 +1,69 @@
+# Cache das respostas da API e na borda
+
+## Tipo
+[ ] Nova feature  [x] Melhoria  [ ] Bug fix  [ ] Refatoração  [ ] Spec retroativa
+
+## Status
+[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+
+## Resumo
+Fazer o visitante deixar de esperar o BigQuery: metadados renovados em segundo plano, cache também nos relatórios lentos e `Cache-Control` para a Cloudflare guardar as respostas de `/api/v1`.
+
+## Contexto
+Medido em produção em 31/12/2026:
+
+- Cada consulta ao BigQuery leva cerca de 0,56 s (mediana), estável nos últimos dias. Não houve piora no dia.
+- `/api/v1/home/resumo` levou até 3,5 s com o cache vazio e 2 ms com ele cheio.
+- O cache em processo é por pod (2 réplicas) e sua chave depende de `MaxDate` e `LastExtractedAt`, que vencem em 300 s (`DefaultMetaTTLSeconds`). Com pouco tráfego, quase todo visitante espera ao menos essas duas consultas, feitas em sequência. Os dados mudam uma vez por dia, depois da carga das 09:05.
+- `/api/v1/relatorio-macrorregiao/dados` tem mediana de 1,5 s e não usa cache: duas chamadas seguidas levaram 1,8 s e 2,2 s. `/api/v1/relatorio-extremos/dados` tem mediana de 1,2 s.
+- As respostas de `/api/v1` não têm `Cache-Control` e saem da Cloudflare como `DYNAMIC`.
+
+## Requirements (EARS)
+
+### Funcionais
+- **REQ-1:** WHILE a API estiver no ar, THE system SHALL renovar `MaxDate`, `MinDate` e `LastExtractedAt` da tabela diária em segundo plano, juntos e em uma só consulta, a cada 30 minutos, sem que um visitante espere por essa consulta.
+- **REQ-2:** WHEN a API iniciar ou a renovação encontrar uma coleta nova, THE system SHALL calcular `/api/v1/home/resumo` em segundo plano e deixá-lo em cache.
+- **REQ-3:** IF a renovação falhar, THE system SHALL manter o último valor conhecido por até 6 horas, registrar o erro no log e tentar de novo em 1 minuto.
+- **REQ-4:** THE system SHALL guardar em cache `/api/v1/relatorio-macrorregiao/dados` e `/api/v1/relatorio-extremos/dados`, com a mesma geração (dia fechado e última coleta) e o agrupamento de chamadas simultâneas do `anchorCache`.
+- **REQ-5:** WHEN uma rota `GET` de `/api/v1` responder 200, THE system SHALL enviar `Cache-Control: public, max-age=300, s-maxage=1800`.
+- **REQ-6:** IF a resposta não for 200, ou a rota for `/health`, `/ready` ou `/api/v1/ref/pipeline-health`, THE system SHALL enviar `Cache-Control: no-store`.
+
+### Não-funcionais
+- THE system SHALL mostrar os dados novos WITHIN 65 minutos depois da carga (30 da renovação, 30 da borda e 5 do navegador).
+- THE system SHALL limitar o cache novo a 64 entradas por rota, para caber no limite de 64 Mi do pod (pico medido: 46 Mi).
+- THE system SHALL ficar abaixo de 2 GiB por dia de leitura faturada com a renovação (1 consulta, 48 vezes, 3 pods contando o staging, 10 a 15 MiB cada: de 1,4 a 2,1 GiB, a conferir em staging).
+
+## Design
+### Decisões de arquitetura
+| Decisão | Alternativa considerada | Motivo |
+|---------|------------------------|--------|
+| Renovar em segundo plano | Só subir `BIGQUERY_META_TTL_SECONDS` para 3600 | Com TTL maior, o primeiro visitante depois do vencimento ainda espera |
+| `Cache-Control` em middleware de `/api/v1` | Cabeçalho em cada handler | Rota nova já nasce coberta |
+| Borda obedece ao cabeçalho da origem | TTL fixo na Cloudflare | Erro nunca é guardado, e o prazo fica versionado aqui |
+| HTML fora do cache de borda | Guardar também as páginas | Página antiga apontaria para arquivos com hash que a versão nova não tem |
+
+### Componentes afetados
+- `api/internal/bq/client.go` — renovação dos metadados.
+- `api/internal/handlers/server.go`, `home.go` — rotina em segundo plano, encerrada junto com o servidor.
+- `api/internal/handlers/relatorio_macrorregiao.go`, `relatorio_extremos.go`, `histcomp.go` — uso do cache e limite de entradas.
+- `api/internal/handlers/refresh.go` (novo) — rotina em segundo plano.
+- `api/internal/handlers/cachecontrol.go` (novo) — middleware de `Cache-Control` para `/api/v1`, `/health` e `/ready`.
+- `docs/steering/weather-analytics.md` — seção "Cache em processo".
+
+### Dependência externa
+A Cloudflare só guarda JSON com uma Cache Rule na zona `jeysel.dev` (elegível, obedecendo ao cabeçalho da origem). Ela é criada pelo dono e não tem efeito antes do REQ-5.
+
+## Casos de borda
+- Parâmetros diferentes na URL → entradas separadas na borda (a query faz parte da chave).
+- BigQuery fora do ar na inicialização → a API sobe do mesmo jeito (`/health` não depende dele) e a rotina tenta de novo.
+- Recarga de histórico no mesmo dia → `LastExtractedAt` muda e descarta o cache em até 30 minutos.
+
+## Tasks
+- [x] T1 — Testes que falham hoje: metadado vencido não bloqueia o pedido; falha na renovação mantém o valor; relatório repetido não consulta de novo; `Cache-Control` em 200, 4xx e 5xx.
+- [x] T2 — Implementar REQ-1 a REQ-6 com `go test -race ./...` verde.
+- [ ] T3 — Validar em staging, promover com autorização do dono e medir de fora: `/api/v1/home/resumo` com `cf-cache-status: HIT` na segunda chamada e `/ready` nunca em `HIT`.
+- [x] T4 — Atualizar `docs/steering/weather-analytics.md`.
+
+## Fora do escopo
+- Reescrever as consultas ou mudar os marts.
+- Cache compartilhado entre os pods.
