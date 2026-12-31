@@ -61,8 +61,16 @@ A Cloudflare só guarda JSON com uma Cache Rule na zona `jeysel.dev` (elegível,
 ## Tasks
 - [x] T1 — Testes que falham hoje: metadado vencido não bloqueia o pedido; falha na renovação mantém o valor; relatório repetido não consulta de novo; `Cache-Control` em 200, 4xx e 5xx.
 - [x] T2 — Implementar REQ-1 a REQ-6 com `go test -race ./...` verde.
-- [ ] T3 — Validar em staging, promover com autorização do dono e medir de fora: `/api/v1/home/resumo` com `cf-cache-status: HIT` na segunda chamada e `/ready` nunca em `HIT`.
+- [ ] T3 — ~~Validar em staging~~ (feito, abaixo), promover com autorização do dono e medir de fora: `/api/v1/home/resumo` com `cf-cache-status: HIT` na segunda chamada e `/ready` nunca em `HIT`.
 - [x] T4 — Atualizar `docs/steering/weather-analytics.md`.
+
+## Validação em staging (31/12/2026, imagem `76a7a05`)
+- Na inicialização: uma consulta de metadados (`meta_refresh`, 874 ms) e a home aquecida em cerca de 3 s, sem pedido de visitante.
+- `/api/v1/home/resumo`: 6 ms já no primeiro pedido. `relatorio-macrorregiao`: 1,63 s no primeiro e 1 ms no segundo. `relatorio-extremos`: 1,03 s e 1 ms.
+- `Cache-Control` público só nas respostas 200 da API; `no-store` em 404, 422, `/health`, `/ready` e `pipeline-health`; HTML sem mudança.
+- Quatro rotas comparadas com a produção (`43213f9`): respostas idênticas.
+- Memória do pod: 11 Mi de 64 Mi.
+- Falta conferir: bytes faturados por dia da renovação.
 
 ## Fora do escopo
 - Reescrever as consultas ou mudar os marts.
