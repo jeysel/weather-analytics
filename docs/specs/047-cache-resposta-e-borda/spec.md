@@ -4,7 +4,7 @@
 [ ] Nova feature  [x] Melhoria  [ ] Bug fix  [ ] Refatoração  [ ] Spec retroativa
 
 ## Status
-[ ] draft  [x] em implementação  [ ] implementado  [ ] arquivado  [ ] com pendências
+[ ] draft  [ ] em implementação  [x] implementado  [ ] arquivado  [ ] com pendências
 
 ## Resumo
 Fazer o visitante deixar de esperar o BigQuery: metadados renovados em segundo plano, cache também nos relatórios lentos e `Cache-Control` para a Cloudflare guardar as respostas de `/api/v1`.
@@ -70,7 +70,7 @@ A Cloudflare só guarda JSON com uma Cache Rule na zona `jeysel.dev` (elegível,
 - `Cache-Control` público só nas respostas 200 da API; `no-store` em 404, 422, `/health`, `/ready` e `pipeline-health`; HTML sem mudança.
 - Quatro rotas comparadas com a produção (`43213f9`): respostas idênticas.
 - Memória do pod: 11 Mi de 64 Mi.
-- Falta conferir: bytes faturados por dia da renovação.
+- Bytes faturados da renovação: medidos abaixo.
 
 ## Em produção (31/12/2026, 13h04, commit `c3e825e`)
 Medido de fora, dois pedidos por rota:
@@ -87,3 +87,10 @@ Medido de fora, dois pedidos por rota:
 ## Fora do escopo
 - Reescrever as consultas ou mudar os marts.
 - Cache compartilhado entre os pods.
+
+## Bytes faturados da renovação (31/12/2026, 13h42)
+Lidos no histórico de consultas do BigQuery (`jobs.list`, conta da API; staging e produção usam a mesma lista).
+
+- `meta_refresh` rodou 7 vezes entre 12h27 e 13h35: a primeira processou 9,9 MB e faturou 10 MB; as outras 6 vieram do cache do BigQuery e faturaram 0.
+- O cache do BigQuery vale enquanto a tabela não muda, por até 24 h. Com uma carga por dia, a estimativa é de cerca de 10 MB por dia, ou 0,3 GB por mês. O aquecimento da home soma as consultas dela uma vez por carga e por pod; não foi separado.
+- Contexto, todas as consultas dessa conta de 23 a 31/12: cerca de 127 GB faturados, com pico de 61 GB em 30/12 (3.701 consultas). Quase tudo está nas consultas das páginas, não nos metadados. A cota gratuita do BigQuery é de 1 TiB por mês e por conta de cobrança; a conta do pipeline não entrou nesta soma.
