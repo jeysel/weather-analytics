@@ -57,6 +57,14 @@ Achados da revisão da build `de9baba` (Specs 048–050):
 | `/alertas` | `0,0000` / `0,0034` / `0,0054` | **`0,0000` / `0,0025` / `0,0062`** |
 | `/metodologia` | — | **`0,0000` / `0,0000` / `0,0000`** |
 
+## Validação em produção e PageSpeed (01/01/2027)
+- **CSP em produção:** aplicada no host a partir do commit `d2d019c` do repositório `infra` (removendo `googletagmanager.com`, `google-analytics.com` e `cdn.jsdelivr.net`, mantendo `unpkg.com` em `script-src` e `style-src`).
+- **Conferência pós-CSP:** `./scripts/validar-producao.sh --apos-csp` retornou **19/19 OK** (header CSP único e limpo, `/health` e `/ready` 200 com `no-store`, 6 páginas + `/cidades/florianopolis` + `/docs` 200, 404 na rota inexistente, `pipeline-health` em cache `< 0,2 s`, `/api/v1/home/resumo` com `HIT` na borda e GeoJSON `max-age=86400` + `ETag`/`304`), `https://jeysel.dev/` e `https://contratos-sc.jeysel.dev/` retornaram `200`, e `/mapa` e `/docs` foram conferidas sem erros de console (com `/docs` renderizando por completo).
+- **PageSpeed Insights em produção (`1b1c9f2`):**
+  - **Desempenho (celular / computador):** Início `99/100`; `/cidades/florianopolis` `100/100`; `/comparativo` `100/100`; `/alertas` `100/100`; `/mapa` `100/100`.
+  - **Acessibilidade, Práticas recomendadas e SEO:** `100` em todas as páginas medidas.
+  - **Referência inicial do mesmo dia (página inicial, antes das specs 048–051):** desempenho `87/91`, CLS `0,242/0,19`, Práticas recomendadas `92`.
+
 ## Referências de código
 - `web/src/url-state.ts`, `web/src/url-state.test.ts`
 - `web/src/components/states.ts`, `web/src/style.css`
