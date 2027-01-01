@@ -45,12 +45,17 @@ Achados da revisão da build `de9baba` (Specs 048–050):
 ## Validação local (01/01/2027)
 - `cd api && go vet ./... && go test -race -count=1 ./...` e `cd ingest && go vet ./... && go test -race -count=1 ./...`: verdes.
 - `cd web && npm test && npm run build`: 13/13 testes verdes (incluindo o novo teste de requisição abortada em `url-state.test.ts`).
-- CLS com FCP < resposta da API (`900 ms` de atraso, mediana de 3 execuções):
-  - `/cidades/florianopolis`: `0,0000` (`412`) / `0,0011` (`768`) / `0,0082` (`1350`)
-  - `/comparativo`: `0,0000` (`412`, antes `0,0760`) / `0,0012` (`768`) / `0,0003` (`1350`)
-  - `/alertas`: `0,0000` (`412`, antes `0,0686`) / `0,0034` (`768`) / `0,0054` (`1350`)
-  - `/mapa`: `0,0000` (`412`) / `0,0001` (`768`) / `0,0001` (`1350`)
-  - `/cidades`: `0,0000` (`412`) / `0,0002` (`768`) / `0,0000` (`1350`)
+- CLS com FCP < resposta da API (`900 ms` de atraso local, mediana de 3 execuções) e **medição real em produção (`1b1c9f2`)** em `412×823` / `768×1024` / `1350×940`:
+
+| Página | Local (`1b1c9f2`) | Produção agora (`1b1c9f2`) |
+|---|---|---|
+| `/` (Home) | `0,0000` / `0,0021` / `0,0017` | **`0,0059` / `0,0021` / `0,0017`** |
+| `/mapa` | `0,0000` / `0,0001` / `0,0001` | **`0,0000` / `0,0001` / `0,0001`** |
+| `/cidades` | `0,0000` / `0,0002` / `0,0000` | **`0,0000` / `0,0002` / `0,0000`** |
+| `/cidades/florianopolis` | `0,0000` / `0,0011` / `0,0082` | **`0,0000` / `0,0011` / `0,0082`** |
+| `/comparativo` | `0,0000` / `0,0012` / `0,0003` | **`0,0000` / `0,0012` / `0,0003`** |
+| `/alertas` | `0,0000` / `0,0034` / `0,0054` | **`0,0000` / `0,0025` / `0,0062`** |
+| `/metodologia` | — | **`0,0000` / `0,0000` / `0,0000`** |
 
 ## Referências de código
 - `web/src/url-state.ts`, `web/src/url-state.test.ts`
