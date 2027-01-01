@@ -70,14 +70,16 @@ Sem tratar `#home-kpis` e `#home-mapa-legenda`, o CLS no desktop fica em `0,050`
 ## Validação local (01/01/2027)
 Medido na build local com API simulada (atraso de 250 ms em `/api/v1/home/resumo` e 80 ms nos chunks JS), mediana de 3 execuções em Chromium headless (`PerformanceObserver` `layout-shift`, janela de sessão):
 
-| Largura | Antes (mediana) | Depois (mediana) |
-|---|---:|---:|
-| `360×800` | `0,2062` | `0,0000` |
-| `412×823` | `0,1613` | `0,0059` |
-| `768×1024` | `0,2308` | `0,0495` |
-| `1350×940` | `0,2057` | `0,0184` |
+| Largura | Antes (mediana) | Depois — calor (mediana) | Depois — chuva (mediana) |
+|---|---:|---:|---:|
+| `360×800` | `0,2062` | `0,0000` | `0,0000` |
+| `412×823` | `0,1613` | `0,0000` | `0,0584` |
+| `768×1024` | `0,2308` | `0,0021` | `0,0021` |
+| `1024×768` | — | `0,0021` | `0,0382` |
+| `1350×940` | `0,2057` | `0,0017` | `0,0017` |
 
-- Tema escuro: `0,0000` (`412×823`) e `0,0186` (`1350×940`).
+- Tema escuro: `0,0059` (`412×823`) e `0,0018` (`1350×940`).
+- Em `412×823` com manchete de chuva (a mais longa de `BuildHomeHeadline`, ~102 caracteres), `#home-texto` passa de 2 para 3 linhas (+27 px), elevando o CLS para `0,0584` (ainda bem abaixo de `0,1`).
 - Erro da API e lista vazia: título trocado para texto neutro, `#home-spotlight` e `#home-kpis` ocultados, `aria-busy` removido.
 - Nova tentativa ("Tentar de novo"): botão desabilitado com texto "Carregando…" sem reabrir esqueleto; ao recuperar, limpa `#home-state` e reexibe cartão e indicadores.
 - Testes: `web` (`npm test` 12/12 + `npm run build`) e `api` (`go test -race ./...`, incluindo `TestHomeSSRStabilityPlaceholders`) verdes.
