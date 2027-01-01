@@ -229,19 +229,32 @@ func TestGeoJSONCacheControlAndETagRevalidation(t *testing.T) {
 		t.Fatal("esperado header ETag em sc-municipios.geojson")
 	}
 
-	// Revalidação condicional com If-None-Match deve retornar 304 sem corpo.
-	req304 := httptest.NewRequest(http.MethodGet, "/static/api/sc-municipios.geojson", nil)
-	req304.Header.Set("If-None-Match", etag)
-	rec304 := httptest.NewRecorder()
-	h.ServeHTTP(rec304, req304)
-	if rec304.Code != http.StatusNotModified {
-		t.Fatalf("esperado 304 Not Modified, obtido %d", rec304.Code)
+	// Revalidação condicional com If-None-Match (exato, fraco W/, lista e *) deve retornar 304 sem corpo.
+	matchHeaders := []struct {
+		name  string
+		value string
+	}{
+		{"exato", etag},
+		{"fraco", "W/" + etag},
+		{"lista", `"outro", W/` + etag + `, "terceiro"`},
+		{"asterisco", "*"},
 	}
-	if rec304.Body.Len() != 0 {
-		t.Fatalf("esperado corpo vazio em 304, obtido %d bytes", rec304.Body.Len())
-	}
-	if rec304.Header().Get("ETag") != etag {
-		t.Fatalf("esperado ETag %q em 304, obtido %q", etag, rec304.Header().Get("ETag"))
+	for _, tc := range matchHeaders {
+		t.Run("304_"+tc.name, func(t *testing.T) {
+			req304 := httptest.NewRequest(http.MethodGet, "/static/api/sc-municipios.geojson", nil)
+			req304.Header.Set("If-None-Match", tc.value)
+			rec304 := httptest.NewRecorder()
+			h.ServeHTTP(rec304, req304)
+			if rec304.Code != http.StatusNotModified {
+				t.Fatalf("%s (%q): esperado 304 Not Modified, obtido %d", tc.name, tc.value, rec304.Code)
+			}
+			if rec304.Body.Len() != 0 {
+				t.Fatalf("%s: esperado corpo vazio em 304, obtido %d bytes", tc.name, rec304.Body.Len())
+			}
+			if rec304.Header().Get("ETag") != etag {
+				t.Fatalf("%s: esperado ETag %q em 304, obtido %q", tc.name, etag, rec304.Header().Get("ETag"))
+			}
+		})
 	}
 
 	// ETag diferente deve responder 200 com o arquivo completo.

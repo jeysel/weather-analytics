@@ -316,10 +316,11 @@ func etagMatches(header, etag string) bool {
 	if header == "" || etag == "" {
 		return false
 	}
+	target := strings.TrimPrefix(etag, "W/")
 	for _, part := range strings.Split(header, ",") {
 		tag := strings.TrimSpace(part)
 		tag = strings.TrimPrefix(tag, "W/")
-		if tag == "*" || tag == etag {
+		if tag == "*" || tag == target {
 			return true
 		}
 	}
