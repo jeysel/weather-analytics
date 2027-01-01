@@ -50,7 +50,13 @@ type Renderer struct {
 	publicBaseURL string
 	cities        []CitySlug
 	citiesBySlug  map[string]CitySlug
-	geojsonETag   string
+	staticETags   map[string]string
+}
+
+var cachedStaticFiles = []string{
+	"sc-municipios.geojson",
+	"favicon.svg",
+	"og-image.png",
 }
 
 type templateData struct {
@@ -85,10 +91,12 @@ func NewRendererWithBaseURL(staticFS fs.FS, publicBaseURL string) (*Renderer, er
 		return nil, err
 	}
 
-	var geojsonETag string
-	if rawGeo, geoErr := fs.ReadFile(staticFS, "sc-municipios.geojson"); geoErr == nil {
-		sum := sha256.Sum256(rawGeo)
-		geojsonETag = fmt.Sprintf("%q", hex.EncodeToString(sum[:16]))
+	staticETags := make(map[string]string, len(cachedStaticFiles))
+	for _, name := range cachedStaticFiles {
+		if raw, readErr := fs.ReadFile(staticFS, name); readErr == nil {
+			sum := sha256.Sum256(raw)
+			staticETags["/static/api/"+name] = fmt.Sprintf("%q", hex.EncodeToString(sum[:16]))
+		}
 	}
 
 	baseURL := strings.TrimRight(publicBaseURL, "/")
@@ -128,7 +136,7 @@ func NewRendererWithBaseURL(staticFS fs.FS, publicBaseURL string) (*Renderer, er
 		publicBaseURL: baseURL,
 		cities:        cities,
 		citiesBySlug:  bySlug,
-		geojsonETag:   geojsonETag,
+		staticETags:   staticETags,
 	}, nil
 }
 
@@ -186,20 +194,17 @@ func (r *Renderer) RegisterRoutes(router chi.Router) {
 	r.registerRedirects(router)
 
 	// Assets estáticos servidos sob /static/api/ com Cache-Control: immutable para assets com hash
-	// e max-age=86400 + ETag para sc-municipios.geojson (spec 050).
+	// e max-age=86400 + ETag para arquivos públicos sem hash (GeoJSON, favicon.svg e og-image.png — specs 050 e 052).
 	fileServer := http.StripPrefix("/static/api/", http.FileServer(http.FS(r.staticFS)))
 	router.Get("/static/api/*", func(w http.ResponseWriter, req *http.Request) {
-		switch {
-		case strings.HasPrefix(req.URL.Path, "/static/api/assets/"):
+		if strings.HasPrefix(req.URL.Path, "/static/api/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		case req.URL.Path == "/static/api/sc-municipios.geojson":
+		} else if etag, ok := r.staticETags[req.URL.Path]; ok {
 			w.Header().Set("Cache-Control", "public, max-age=86400")
-			if r.geojsonETag != "" {
-				w.Header().Set("ETag", r.geojsonETag)
-				if etagMatches(req.Header.Get("If-None-Match"), r.geojsonETag) {
-					w.WriteHeader(http.StatusNotModified)
-					return
-				}
+			w.Header().Set("ETag", etag)
+			if etagMatches(req.Header.Get("If-None-Match"), etag) {
+				w.WriteHeader(http.StatusNotModified)
+				return
 			}
 		}
 		fileServer.ServeHTTP(w, req)

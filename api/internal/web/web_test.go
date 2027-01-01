@@ -27,6 +27,12 @@ func testStaticFS() fstest.MapFS {
 		"sc-municipios.geojson": &fstest.MapFile{
 			Data: []byte(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Florianópolis"}},{"type":"Feature","properties":{"name":"Joinville"}},{"type":"Feature","properties":{"name":"Blumenau"}},{"type":"Feature","properties":{"name":"Chapecó"}},{"type":"Feature","properties":{"name":"Herval d'Oeste"}}]}`),
 		},
+		"favicon.svg": &fstest.MapFile{
+			Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"></svg>`),
+		},
+		"og-image.png": &fstest.MapFile{
+			Data: []byte("\x89PNG\r\n\x1a\nfake-og-image"),
+		},
 	}
 }
 
@@ -209,61 +215,71 @@ func TestStaticAssetsCacheControlImmutable(t *testing.T) {
 	}
 }
 
-func TestGeoJSONCacheControlAndETagRevalidation(t *testing.T) {
+func TestStaticFilesCacheControlAndETagRevalidation(t *testing.T) {
 	h := newTestRouter(t)
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/api/sc-municipios.geojson", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("esperado 200, obtido %d", rec.Code)
-	}
-	cc := rec.Header().Get("Cache-Control")
-	if cc != "public, max-age=86400" {
-		t.Fatalf("esperado Cache-Control 'public, max-age=86400', obtido %q", cc)
-	}
-	if strings.Contains(cc, "immutable") {
-		t.Fatalf("GeoJSON sem hash não deve usar immutable: %q", cc)
-	}
-	etag := rec.Header().Get("ETag")
-	if etag == "" {
-		t.Fatal("esperado header ETag em sc-municipios.geojson")
+	paths := []string{
+		"/static/api/sc-municipios.geojson",
+		"/static/api/favicon.svg",
+		"/static/api/og-image.png",
 	}
 
-	// Revalidação condicional com If-None-Match (exato, fraco W/, lista e *) deve retornar 304 sem corpo.
-	matchHeaders := []struct {
-		name  string
-		value string
-	}{
-		{"exato", etag},
-		{"fraco", "W/" + etag},
-		{"lista", `"outro", W/` + etag + `, "terceiro"`},
-		{"asterisco", "*"},
-	}
-	for _, tc := range matchHeaders {
-		t.Run("304_"+tc.name, func(t *testing.T) {
-			req304 := httptest.NewRequest(http.MethodGet, "/static/api/sc-municipios.geojson", nil)
-			req304.Header.Set("If-None-Match", tc.value)
-			rec304 := httptest.NewRecorder()
-			h.ServeHTTP(rec304, req304)
-			if rec304.Code != http.StatusNotModified {
-				t.Fatalf("%s (%q): esperado 304 Not Modified, obtido %d", tc.name, tc.value, rec304.Code)
+	for _, p := range paths {
+		t.Run(p, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("esperado 200, obtido %d", rec.Code)
 			}
-			if rec304.Body.Len() != 0 {
-				t.Fatalf("%s: esperado corpo vazio em 304, obtido %d bytes", tc.name, rec304.Body.Len())
+			cc := rec.Header().Get("Cache-Control")
+			if cc != "public, max-age=86400" {
+				t.Fatalf("esperado Cache-Control 'public, max-age=86400', obtido %q", cc)
 			}
-			if rec304.Header().Get("ETag") != etag {
-				t.Fatalf("%s: esperado ETag %q em 304, obtido %q", tc.name, etag, rec304.Header().Get("ETag"))
+			if strings.Contains(cc, "immutable") {
+				t.Fatalf("arquivo sem hash %s não deve usar immutable: %q", p, cc)
+			}
+			etag := rec.Header().Get("ETag")
+			if etag == "" {
+				t.Fatalf("esperado header ETag em %s", p)
+			}
+
+			// Revalidação condicional com If-None-Match (exato, fraco W/, lista e *) deve retornar 304 sem corpo.
+			matchHeaders := []struct {
+				name  string
+				value string
+			}{
+				{"exato", etag},
+				{"fraco", "W/" + etag},
+				{"lista", `"outro", W/` + etag + `, "terceiro"`},
+				{"asterisco", "*"},
+			}
+			for _, tc := range matchHeaders {
+				t.Run("304_"+tc.name, func(t *testing.T) {
+					req304 := httptest.NewRequest(http.MethodGet, p, nil)
+					req304.Header.Set("If-None-Match", tc.value)
+					rec304 := httptest.NewRecorder()
+					h.ServeHTTP(rec304, req304)
+					if rec304.Code != http.StatusNotModified {
+						t.Fatalf("%s (%q): esperado 304 Not Modified, obtido %d", tc.name, tc.value, rec304.Code)
+					}
+					if rec304.Body.Len() != 0 {
+						t.Fatalf("%s: esperado corpo vazio em 304, obtido %d bytes", tc.name, rec304.Body.Len())
+					}
+					if rec304.Header().Get("ETag") != etag {
+						t.Fatalf("%s: esperado ETag %q em 304, obtido %q", tc.name, etag, rec304.Header().Get("ETag"))
+					}
+				})
+			}
+
+			// ETag diferente deve responder 200 com o arquivo completo.
+			reqMiss := httptest.NewRequest(http.MethodGet, p, nil)
+			reqMiss.Header.Set("If-None-Match", `"outro-etag"`)
+			recMiss := httptest.NewRecorder()
+			h.ServeHTTP(recMiss, reqMiss)
+			if recMiss.Code != http.StatusOK || recMiss.Body.Len() == 0 {
+				t.Fatalf("esperado 200 com corpo para ETag diferente, obtido %d (%d bytes)", recMiss.Code, recMiss.Body.Len())
 			}
 		})
-	}
-
-	// ETag diferente deve responder 200 com o arquivo completo.
-	reqMiss := httptest.NewRequest(http.MethodGet, "/static/api/sc-municipios.geojson", nil)
-	reqMiss.Header.Set("If-None-Match", `"outro-etag"`)
-	recMiss := httptest.NewRecorder()
-	h.ServeHTTP(recMiss, reqMiss)
-	if recMiss.Code != http.StatusOK || recMiss.Body.Len() == 0 {
-		t.Fatalf("esperado 200 com corpo para ETag diferente, obtido %d (%d bytes)", recMiss.Code, recMiss.Body.Len())
 	}
 }
 
