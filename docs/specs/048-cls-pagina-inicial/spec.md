@@ -79,7 +79,7 @@ Medido na build local com API simulada (atraso de 250 ms em `/api/v1/home/resumo
 | `1350×940` | `0,2057` | `0,0017` | `0,0017` |
 
 - Tema escuro: `0,0059` (`412×823`) e `0,0018` (`1350×940`).
-- Em `412×823` com manchete de chuva (a mais longa de `BuildHomeHeadline`, ~102 caracteres), `#home-texto` passa de 2 para 3 linhas (+27 px), elevando o CLS para `0,0584` (ainda bem abaixo de `0,1`).
+- Em `412×823` com manchete de chuva (a mais longa de `BuildHomeHeadline`, ~102 caracteres), `#home-texto` passa de 2 para 3 linhas (+27 px), elevando o CLS para `0,0584` — **desvio aceito pelo dono** em 01/01/2027 (bem abaixo do limite "Bom" do Google Core Web Vitals, `0,1`).
 - Erro da API e lista vazia: título trocado para texto neutro, `#home-spotlight` e `#home-kpis` ocultados, `aria-busy` removido.
 - Nova tentativa ("Tentar de novo"): botão desabilitado com texto "Carregando…" sem reabrir esqueleto; ao recuperar, limpa `#home-state` e reexibe cartão e indicadores.
 - Testes: `web` (`npm test` 12/12 + `npm run build`) e `api` (`go test -race ./...`, incluindo `TestHomeSSRStabilityPlaceholders`) verdes.
