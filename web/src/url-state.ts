@@ -35,20 +35,46 @@ export function onUrlPop(handler: (params: URLSearchParams) => void): () => void
   return () => window.removeEventListener("popstate", listener);
 }
 
+export interface RequestToken {
+  signal: AbortSignal;
+  isCurrent: () => boolean;
+  finish: () => void;
+}
+
 export interface RequestController {
   nextSignal: () => AbortSignal;
+  begin: (onBusy?: (busy: boolean) => void) => RequestToken;
   abort: () => void;
 }
 
 export function createRequestController(): RequestController {
   let current: AbortController | null = null;
+  let seq = 0;
+
+  const begin = (onBusy?: (busy: boolean) => void): RequestToken => {
+    current?.abort();
+    const mySeq = ++seq;
+    const ctrl = new AbortController();
+    current = ctrl;
+    onBusy?.(true);
+    return {
+      signal: ctrl.signal,
+      isCurrent: () => mySeq === seq,
+      finish: () => {
+        if (mySeq === seq) {
+          onBusy?.(false);
+        }
+      },
+    };
+  };
+
   return {
     nextSignal() {
-      current?.abort();
-      current = new AbortController();
-      return current.signal;
+      return begin().signal;
     },
+    begin,
     abort() {
+      seq++;
       current?.abort();
       current = null;
     },

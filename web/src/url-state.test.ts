@@ -27,3 +27,28 @@ test("createRequestController cancela requisição anterior ao iniciar nova", ()
   ctrl.abort();
   assert.equal(s2.aborted, true);
 });
+
+test("requisição abortada não encerra estado de carregamento da requisição mais recente", () => {
+  const ctrl = createRequestController();
+  const states: boolean[] = [];
+  const onBusy = (busy: boolean) => states.push(busy);
+
+  const req1 = ctrl.begin(onBusy);
+  assert.equal(req1.isCurrent(), true);
+  assert.deepEqual(states, [true]);
+
+  // Segunda troca de filtro cancela req1 e inicia req2.
+  const req2 = ctrl.begin(onBusy);
+  assert.equal(req1.signal.aborted, true);
+  assert.equal(req1.isCurrent(), false);
+  assert.equal(req2.isCurrent(), true);
+  assert.deepEqual(states, [true, true]);
+
+  // finally da req1 abortada não pode limpar aria-busy enquanto req2 está pendente.
+  req1.finish();
+  assert.deepEqual(states, [true, true]);
+
+  // Somente o término da req2 encerra o carregamento.
+  req2.finish();
+  assert.deepEqual(states, [true, true, false]);
+});
