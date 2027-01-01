@@ -1302,6 +1302,11 @@ h3 {
 }
 
 @media (max-width: 480px) {
+  .filter-field {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
   .input,
   .select,
   .filter-field input:not([type="checkbox"]),

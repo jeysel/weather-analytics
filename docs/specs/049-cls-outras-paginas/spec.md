@@ -70,7 +70,7 @@ Medido na mesma configuração contra o commit anterior (`61aab99`, via worktree
 | `/mapa` | `0,0164` → **`0,0000`** | `0,0472` → **`0,0001`** | `0,0858` → **`0,0001`** |
 | `/cidades` | `0,0462` → **`0,0000`** | `0,0963` → **`0,0002`** | `0,0662` → **`0,0000`** |
 
-- Valores em `412×823` de `/comparativo` (`0,0760`) e `/alertas` (`0,0686`) **aceitos pelo dono** em 01/01/2027 (dentro do limite "Bom" de `0,1` do Google Core Web Vitals).
+- Valores em `412×823` de `/comparativo` (`0,0760`) e `/alertas` (`0,0686`) foram inicialmente aceitos dentro do limite de `0,1` e posteriormente zerados (`0,0000` em ambas) pela [[051-polimento-carregamento-cls-ci]] (`.filter-field` com largura total até `480px`).
 - Estados de erro (HTTP 500) e lista vazia testados nas 5 páginas: `aria-busy` removido, zero ocorrências de `"Carregando..."` ou `"—"` em KPIs visíveis, e em `/alertas` `.alertas-table-wrap` recolhe para `46 px` (erro) e `2 px` (vazio), sem espaço em branco artificial.
 - Capturas conferidas em `412`, `768` e `1350 px` com as maiores opções selecionadas (`Santa Terezinha do Progresso`, `Presidente Castello Branco`, `Balneário Arroio do Silva`, `Velocidade máxima do vento (km/h)`, `Foz do Rio Itajaí / Nordeste`): nenhum texto cortado.
 - Testes: `web` (`npm test` 12/12 + `npm run build`) e `api` (`go test -race ./...`, incluindo `TestOtherPagesSSRStabilityPlaceholders`) verdes.
