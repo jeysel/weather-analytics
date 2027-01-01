@@ -54,16 +54,16 @@ type CidadeExtremosJanela struct {
 }
 
 type ExtremosRecordesResponse struct {
-	DataInicial     *string               `json:"data_inicial"`
-	DataFinal       *string               `json:"data_final"`
-	CoberturaPct    float64               `json:"cobertura_pct"`
-	Calor           []RecordeItem         `json:"calor,omitempty"`
-	Frio            []RecordeItem         `json:"frio,omitempty"`
-	ChuvaDia        []RecordeItem         `json:"chuva_dia,omitempty"`
-	CityName        string                `json:"city_name,omitempty"`
-	Ultimos30Dias   *CidadeExtremosJanela `json:"ultimos_30_dias,omitempty"`
-	Ultimos12Meses  *CidadeExtremosJanela `json:"ultimos_12_meses,omitempty"`
-	TodoHistorico   *CidadeExtremosJanela `json:"todo_historico,omitempty"`
+	DataInicial    *string               `json:"data_inicial"`
+	DataFinal      *string               `json:"data_final"`
+	CoberturaPct   float64               `json:"cobertura_pct"`
+	Calor          []RecordeItem         `json:"calor,omitempty"`
+	Frio           []RecordeItem         `json:"frio,omitempty"`
+	ChuvaDia       []RecordeItem         `json:"chuva_dia,omitempty"`
+	CityName       string                `json:"city_name,omitempty"`
+	Ultimos30Dias  *CidadeExtremosJanela `json:"ultimos_30_dias,omitempty"`
+	Ultimos12Meses *CidadeExtremosJanela `json:"ultimos_12_meses,omitempty"`
+	TodoHistorico  *CidadeExtremosJanela `json:"todo_historico,omitempty"`
 }
 
 type extremosMunicipiosInput struct {

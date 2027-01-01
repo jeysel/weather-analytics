@@ -60,11 +60,11 @@ type Service struct {
 	homeResumoCache     anchorCache[*HomeResumoResponse]
 	pipelineHealthCache anchorCache[PipelineHealthResponse]
 	cidadeResumoCache   anchorCache[CidadeResumoResponse]
-	diasSemChuvaCache anchorCache[DiasSemChuvaResponse]
-	extremosMunCache  anchorCache[ExtremosMunicipiosResponse]
-	extremosRecCache  anchorCache[ExtremosRecordesResponse]
-	relMacroCache     anchorCache[RelatorioMacrorregiaoResponse]
-	relExtremosCache  anchorCache[RelatorioExtremosResponse]
+	diasSemChuvaCache   anchorCache[DiasSemChuvaResponse]
+	extremosMunCache    anchorCache[ExtremosMunicipiosResponse]
+	extremosRecCache    anchorCache[ExtremosRecordesResponse]
+	relMacroCache       anchorCache[RelatorioMacrorregiaoResponse]
+	relExtremosCache    anchorCache[RelatorioExtremosResponse]
 }
 
 // NewService instancia o serviço de handlers.

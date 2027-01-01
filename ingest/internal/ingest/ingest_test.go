@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-func f64(v float64) *float64 { return &v }
-func i64(v int64) *int64     { return &v }
+func f64(v float64) *float64  { return &v }
+func i64(v int64) *int64      { return &v }
 func strPtr(v string) *string { return &v }
 
 func TestChunkLocationsSplitsEvenlyAndRemainder(t *testing.T) {

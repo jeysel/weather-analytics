@@ -16,47 +16,47 @@ import (
 )
 
 type MesAteAgoraResumo struct {
-	Inicio            string   `json:"inicio"`
-	Fim               string   `json:"fim"`
-	YearMonth         string   `json:"year_month"`
-	MesCompleto       bool     `json:"mes_completo"`
-	DiasComDado       int      `json:"dias_com_dado"`
-	DiasNoPeriodo     int      `json:"dias_no_periodo"`
-	Completo          bool     `json:"completo"`
-	AnosComparados    []int    `json:"anos_comparados"`
-	TempMaxMedia      *float64 `json:"temp_max_media"`
-	TempMaxTipico     *float64 `json:"temp_max_tipico"`
-	TempMaxDiferenca  *float64 `json:"temp_max_diferenca"`
-	PrecipAcumulada   *float64 `json:"precip_acumulada"`
-	PrecipTipico      *float64 `json:"precip_tipico"`
+	Inicio             string   `json:"inicio"`
+	Fim                string   `json:"fim"`
+	YearMonth          string   `json:"year_month"`
+	MesCompleto        bool     `json:"mes_completo"`
+	DiasComDado        int      `json:"dias_com_dado"`
+	DiasNoPeriodo      int      `json:"dias_no_periodo"`
+	Completo           bool     `json:"completo"`
+	AnosComparados     []int    `json:"anos_comparados"`
+	TempMaxMedia       *float64 `json:"temp_max_media"`
+	TempMaxTipico      *float64 `json:"temp_max_tipico"`
+	TempMaxDiferenca   *float64 `json:"temp_max_diferenca"`
+	PrecipAcumulada    *float64 `json:"precip_acumulada"`
+	PrecipTipico       *float64 `json:"precip_tipico"`
 	PrecipDiferencaPct *float64 `json:"precip_diferenca_pct"`
 }
 
 type CidadeMesResumo struct {
-	YearMonth       string   `json:"year_month"`
-	DiasComDado     int      `json:"dias_com_dado"`
-	DiasNoPeriodo   int      `json:"dias_no_periodo"`
-	Completo        bool     `json:"completo"`
-	TempMaxMedia    *float64 `json:"temp_max_media"`
-	TempMinMedia    *float64 `json:"temp_min_media"`
-	PrecipAcumulada *float64 `json:"precip_acumulada"`
-	PrecipTipico    *float64 `json:"precip_tipico"`
-	DiasChuva       int      `json:"dias_chuva"`
-	TempMaxAbs      *float64 `json:"temp_max_abs"`
-	TempMaxAbsData  *string  `json:"temp_max_abs_data"`
-	TempMinAbs      *float64 `json:"temp_min_abs"`
-	TempMinAbsData  *string  `json:"temp_min_abs_data"`
-	PrecipMaxDia    *float64 `json:"precip_max_dia"`
-	PrecipMaxDiaData *string `json:"precip_max_dia_data"`
+	YearMonth        string   `json:"year_month"`
+	DiasComDado      int      `json:"dias_com_dado"`
+	DiasNoPeriodo    int      `json:"dias_no_periodo"`
+	Completo         bool     `json:"completo"`
+	TempMaxMedia     *float64 `json:"temp_max_media"`
+	TempMinMedia     *float64 `json:"temp_min_media"`
+	PrecipAcumulada  *float64 `json:"precip_acumulada"`
+	PrecipTipico     *float64 `json:"precip_tipico"`
+	DiasChuva        int      `json:"dias_chuva"`
+	TempMaxAbs       *float64 `json:"temp_max_abs"`
+	TempMaxAbsData   *string  `json:"temp_max_abs_data"`
+	TempMinAbs       *float64 `json:"temp_min_abs"`
+	TempMinAbsData   *string  `json:"temp_min_abs_data"`
+	PrecipMaxDia     *float64 `json:"precip_max_dia"`
+	PrecipMaxDiaData *string  `json:"precip_max_dia_data"`
 }
 
 type CidadeResumoResponse struct {
-	CityName      string             `json:"city_name"`
-	Slug          string             `json:"slug"`
-	DataFechada   *string            `json:"data_fechada"`
-	MesAteAgora   *MesAteAgoraResumo `json:"mes_ate_agora"`
-	DiasSemChuva  DrySpellResult     `json:"dias_sem_chuva"`
-	Meses         []CidadeMesResumo  `json:"meses"`
+	CityName     string             `json:"city_name"`
+	Slug         string             `json:"slug"`
+	DataFechada  *string            `json:"data_fechada"`
+	MesAteAgora  *MesAteAgoraResumo `json:"mes_ate_agora"`
+	DiasSemChuva DrySpellResult     `json:"dias_sem_chuva"`
+	Meses        []CidadeMesResumo  `json:"meses"`
 }
 
 type DiasSemChuvaMunicipioRow struct {

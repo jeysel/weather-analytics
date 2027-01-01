@@ -46,13 +46,17 @@ func (s *Service) registerRelatorioChuvaAcumulada(api huma.API) {
 		Path:        "/api/v1/relatorio-chuva-acumulada/dados",
 		Summary:     "Ranking tabular de chuva acumulada por município",
 		Tags:        []string{"relatorio-chuva-acumulada"},
-	}, func(ctx context.Context, in *relatorioChuvaInput) (*struct{ Body RelatorioChuvaAcumuladaResponse }, error) {
+	}, func(ctx context.Context, in *relatorioChuvaInput) (*struct {
+		Body RelatorioChuvaAcumuladaResponse
+	}, error) {
 		anchorStr, anchorDate, err := s.anchorDate(ctx, tableDaily)
 		if err != nil {
 			return nil, err
 		}
 		if anchorStr == nil {
-			return &struct{ Body RelatorioChuvaAcumuladaResponse }{
+			return &struct {
+				Body RelatorioChuvaAcumuladaResponse
+			}{
 				Body: RelatorioChuvaAcumuladaResponse{Rows: []ChuvaAcumuladaRow{}},
 			}, nil
 		}
@@ -97,6 +101,8 @@ func (s *Service) registerRelatorioChuvaAcumulada(api huma.API) {
 				MaiorDiaData:    bq.NullDatePtr(r.MaiorDiaData),
 			})
 		}
-		return &struct{ Body RelatorioChuvaAcumuladaResponse }{Body: RelatorioChuvaAcumuladaResponse{Rows: out}}, nil
+		return &struct {
+			Body RelatorioChuvaAcumuladaResponse
+		}{Body: RelatorioChuvaAcumuladaResponse{Rows: out}}, nil
 	})
 }

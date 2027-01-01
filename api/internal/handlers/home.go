@@ -63,19 +63,19 @@ type HomePicosSemana struct {
 }
 
 type HomeMunicipioItem struct {
-	Nome             string   `json:"nome"`
-	Slug             string   `json:"slug"`
-	Macrorregiao     string   `json:"macrorregiao"`
-	TempMaxMedia     *float64 `json:"temp_max_media"`
-	TempMaxTipica    *float64 `json:"temp_max_tipica"`
-	DiferencaTempMax *float64 `json:"diferenca_temp_max"`
+	Nome               string   `json:"nome"`
+	Slug               string   `json:"slug"`
+	Macrorregiao       string   `json:"macrorregiao"`
+	TempMaxMedia       *float64 `json:"temp_max_media"`
+	TempMaxTipica      *float64 `json:"temp_max_tipica"`
+	DiferencaTempMax   *float64 `json:"diferenca_temp_max"`
 	TempMaxUltimoDia   *float64 `json:"temp_max_ultimo_dia"`
 	PrecipSemana       *float64 `json:"precip_semana"`
 	PrecipSemanaTipica *float64 `json:"precip_semana_tipica,omitempty"`
 	TempMaxAbs         *float64 `json:"temp_max_abs,omitempty"`
-	TempMaxAbsData   *string  `json:"temp_max_abs_data,omitempty"`
-	TempMinAbs       *float64 `json:"temp_min_abs,omitempty"`
-	TempMinAbsData   *string  `json:"temp_min_abs_data,omitempty"`
+	TempMaxAbsData     *string  `json:"temp_max_abs_data,omitempty"`
+	TempMinAbs         *float64 `json:"temp_min_abs,omitempty"`
+	TempMinAbsData     *string  `json:"temp_min_abs_data,omitempty"`
 }
 
 type HomeMacrorregiaoItem struct {

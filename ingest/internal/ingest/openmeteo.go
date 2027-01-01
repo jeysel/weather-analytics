@@ -16,12 +16,12 @@ import (
 
 // ForecastPayload espelha o JSON devolvido pela Open-Meteo API para uma localidade.
 type ForecastPayload struct {
-	Latitude  *float64       `json:"latitude"`
-	Longitude *float64       `json:"longitude"`
-	Elevation *float64       `json:"elevation"`
-	Timezone  *string        `json:"timezone"`
-	Daily     DailyPayload   `json:"daily"`
-	Hourly    HourlyPayload  `json:"hourly"`
+	Latitude  *float64      `json:"latitude"`
+	Longitude *float64      `json:"longitude"`
+	Elevation *float64      `json:"elevation"`
+	Timezone  *string       `json:"timezone"`
+	Daily     DailyPayload  `json:"daily"`
+	Hourly    HourlyPayload `json:"hourly"`
 }
 
 type DailyPayload struct {

@@ -28,7 +28,7 @@ func TestDiasSemChuvaParityAndEdgeCases(t *testing.T) {
 
 	t.Run("lacuna antes da chuva para e marca minimo=true", func(t *testing.T) {
 		p := map[civil.Date]*float64{
-			anchor:            floatP(0.0),
+			anchor:             floatP(0.0),
 			anchor.AddDays(-1): floatP(0.4),
 			anchor.AddDays(-2): floatP(0.9),
 			// anchor-3 ausente (lacuna)
@@ -76,11 +76,11 @@ func TestDiasSemChuvaParityAndEdgeCases(t *testing.T) {
 		}
 
 		cases := []struct {
-			name    string
+			name     string
 			earliest civil.Date
-			precip  map[civil.Date]*float64
-			wantD   int
-			wantMin bool
+			precip   map[civil.Date]*float64
+			wantD    int
+			wantMin  bool
 		}{
 			{
 				name:     "chuva ontem",
