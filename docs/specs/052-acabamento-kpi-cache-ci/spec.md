@@ -22,6 +22,13 @@ Garantir em teste automatizado que os `.kpi-item` provisórios no SSR (`home.htm
 - `cd ingest && go vet ./... && go test -race -count=1 ./...`: verde.
 - `cd web && npm test && npm run build`: 16/16 testes verdes e build Vite sem erros.
 
+## Validação em produção (01/01/2027)
+- **CI e promoção:** workflow `build-and-push-api.yml` verde para `ee91535` (run `53143569625`); imagem promovida em `deploy/k8s/api/overlays/production/kustomization.yaml` (`8e62ace`, rollback `1b1c9f2`) e sincronizada no Argo CD (2/2 réplicas `Running`).
+- **Conferência pós-deploy:** `./scripts/validar-producao.sh --apos-csp` retornou **19/19 OK** (CSP única e limpa, páginas 200, `pipeline-health` `< 0,2 s`, `/api/v1/home/resumo` `HIT`, GeoJSON `max-age=86400` + `ETag`/`304`).
+- **Estáticos públicos (REQ-2):**
+  - `/static/api/favicon.svg`: `200` com `Cache-Control: public, max-age=86400` e `ETag`, e `304 Not Modified` com `If-None-Match`.
+  - `/static/api/og-image.png`: `200` com `Cache-Control: public, max-age=86400` e `ETag`, e `304 Not Modified` com `If-None-Match`.
+
 ## Referências de código
 - `web/src/components/metric-comparison.test.ts`
 - `api/internal/web/handler.go`, `api/internal/web/web_test.go`
