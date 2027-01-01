@@ -57,8 +57,9 @@ type Service struct {
 	hourlyCities []string
 	cidadesMeta  []CidadeMeta
 
-	homeResumoCache   anchorCache[*HomeResumoResponse]
-	cidadeResumoCache anchorCache[CidadeResumoResponse]
+	homeResumoCache     anchorCache[*HomeResumoResponse]
+	pipelineHealthCache anchorCache[PipelineHealthResponse]
+	cidadeResumoCache   anchorCache[CidadeResumoResponse]
 	diasSemChuvaCache anchorCache[DiasSemChuvaResponse]
 	extremosMunCache  anchorCache[ExtremosMunicipiosResponse]
 	extremosRecCache  anchorCache[ExtremosRecordesResponse]

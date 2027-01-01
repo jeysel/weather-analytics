@@ -209,6 +209,51 @@ func TestStaticAssetsCacheControlImmutable(t *testing.T) {
 	}
 }
 
+func TestGeoJSONCacheControlAndETagRevalidation(t *testing.T) {
+	h := newTestRouter(t)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/api/sc-municipios.geojson", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperado 200, obtido %d", rec.Code)
+	}
+	cc := rec.Header().Get("Cache-Control")
+	if cc != "public, max-age=86400" {
+		t.Fatalf("esperado Cache-Control 'public, max-age=86400', obtido %q", cc)
+	}
+	if strings.Contains(cc, "immutable") {
+		t.Fatalf("GeoJSON sem hash não deve usar immutable: %q", cc)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("esperado header ETag em sc-municipios.geojson")
+	}
+
+	// Revalidação condicional com If-None-Match deve retornar 304 sem corpo.
+	req304 := httptest.NewRequest(http.MethodGet, "/static/api/sc-municipios.geojson", nil)
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	h.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("esperado 304 Not Modified, obtido %d", rec304.Code)
+	}
+	if rec304.Body.Len() != 0 {
+		t.Fatalf("esperado corpo vazio em 304, obtido %d bytes", rec304.Body.Len())
+	}
+	if rec304.Header().Get("ETag") != etag {
+		t.Fatalf("esperado ETag %q em 304, obtido %q", etag, rec304.Header().Get("ETag"))
+	}
+
+	// ETag diferente deve responder 200 com o arquivo completo.
+	reqMiss := httptest.NewRequest(http.MethodGet, "/static/api/sc-municipios.geojson", nil)
+	reqMiss.Header.Set("If-None-Match", `"outro-etag"`)
+	recMiss := httptest.NewRecorder()
+	h.ServeHTTP(recMiss, reqMiss)
+	if recMiss.Code != http.StatusOK || recMiss.Body.Len() == 0 {
+		t.Fatalf("esperado 200 com corpo para ETag diferente, obtido %d (%d bytes)", recMiss.Code, recMiss.Body.Len())
+	}
+}
+
 func TestReadyEndpointSuccessAndSanitizedError(t *testing.T) {
 	rOK := chi.NewRouter()
 	RegisterReadyRoute(rOK, func(ctx context.Context) error { return nil })

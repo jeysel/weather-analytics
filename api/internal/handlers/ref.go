@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/bigquery"
+	"cloud.google.com/go/civil"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/jeysel/weather-analytics/api/internal/bq"
@@ -181,71 +182,91 @@ func (s *Service) registerRef(api huma.API) {
 		Summary:     "Observabilidade e frescor da camada marts",
 		Tags:        []string{"ref"},
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body PipelineHealthResponse }, error) {
-		anchorStr, anchorDate, err := s.closedAnchorDate(ctx)
+		resp, err := s.getPipelineHealthCached(ctx)
 		if err != nil {
 			return nil, err
 		}
+		return &struct{ Body PipelineHealthResponse }{Body: resp}, nil
+	})
+}
+
+func (s *Service) getPipelineHealthCached(ctx context.Context) (PipelineHealthResponse, error) {
+	anchorStr, anchorDate, err := s.closedAnchorDate(ctx)
+	if err != nil {
+		return PipelineHealthResponse{}, err
+	}
+	if anchorStr == nil {
 		cidades, err := s.getCidadesList(ctx)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("erro consultando cidades", err)
+			return PipelineHealthResponse{}, huma.Error500InternalServerError("erro consultando cidades", err)
 		}
-		if anchorStr == nil {
-			return &struct{ Body PipelineHealthResponse }{
-				Body: PipelineHealthResponse{TotalExpectedCities: len(cidades)},
-			}, nil
+		return PipelineHealthResponse{TotalExpectedCities: len(cidades)}, nil
+	}
+	cacheKey, err := s.cacheAnchor(ctx, *anchorStr)
+	if err != nil {
+		return PipelineHealthResponse{}, err
+	}
+	return s.pipelineHealthCache.Do(ctx, cacheKey, "all", func() (PipelineHealthResponse, error) {
+		return s.computePipelineHealth(ctx, anchorStr, anchorDate)
+	})
+}
+
+func (s *Service) computePipelineHealth(ctx context.Context, anchorStr *string, anchorDate civil.Date) (PipelineHealthResponse, error) {
+	cidades, err := s.getCidadesList(ctx)
+	if err != nil {
+		return PipelineHealthResponse{}, huma.Error500InternalServerError("erro consultando cidades", err)
+	}
+	tbl, err := s.bq.Tbl(tableDaily, false)
+	if err != nil {
+		return PipelineHealthResponse{}, huma.Error500InternalServerError("erro montando tabela", err)
+	}
+	var rows []pipelineHealthBQRow
+	sql := fmt.Sprintf(`
+		SELECT
+		  MIN(date) AS first_date,
+		  MAX(_extracted_at) AS last_extracted_at,
+		  COUNT(*) AS total_daily_rows,
+		  COUNT(DISTINCT date) AS distinct_days,
+		  COUNT(DISTINCT IF(date = @max_date, location_id, NULL)) AS cities_on_last_date
+		FROM %s
+		WHERE date <= @max_date
+	`, tbl)
+	if err := s.bq.QueryInto(ctx, sql, map[string]any{"max_date": anchorDate}, &rows); err != nil {
+		return PipelineHealthResponse{}, huma.Error500InternalServerError("erro consultando pipeline-health", err)
+	}
+	resp := PipelineHealthResponse{
+		LastDate:            anchorStr,
+		TotalExpectedCities: len(cidades),
+	}
+	if len(rows) > 0 {
+		r := rows[0]
+		resp.LastExtractedAt = bq.NullTimePtr(r.LastExtractedAt)
+		if r.CitiesOnLastDate.Valid {
+			resp.CitiesOnLastDate = r.CitiesOnLastDate.Int64
 		}
-		tbl, err := s.bq.Tbl(tableDaily, false)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("erro montando tabela", err)
+		if r.TotalDailyRows.Valid {
+			resp.TotalDailyRows = r.TotalDailyRows.Int64
 		}
-		var rows []pipelineHealthBQRow
-		sql := fmt.Sprintf(`
-			SELECT
-			  MIN(date) AS first_date,
-			  MAX(_extracted_at) AS last_extracted_at,
-			  COUNT(*) AS total_daily_rows,
-			  COUNT(DISTINCT date) AS distinct_days,
-			  COUNT(DISTINCT IF(date = @max_date, location_id, NULL)) AS cities_on_last_date
-			FROM %s
-			WHERE date <= @max_date
-		`, tbl)
-		if err := s.bq.QueryInto(ctx, sql, map[string]any{"max_date": anchorDate}, &rows); err != nil {
-			return nil, huma.Error500InternalServerError("erro consultando pipeline-health", err)
-		}
-		resp := PipelineHealthResponse{
-			LastDate:            anchorStr,
-			TotalExpectedCities: len(cidades),
-		}
-		if len(rows) > 0 {
-			r := rows[0]
-			resp.LastExtractedAt = bq.NullTimePtr(r.LastExtractedAt)
-			if r.CitiesOnLastDate.Valid {
-				resp.CitiesOnLastDate = r.CitiesOnLastDate.Int64
-			}
-			if r.TotalDailyRows.Valid {
-				resp.TotalDailyRows = r.TotalDailyRows.Int64
-			}
-			if r.FirstDate.Valid && len(cidades) > 0 {
-				spanDays := int64(anchorDate.DaysSince(r.FirstDate.Date)) + 1
-				if spanDays > 0 {
-					resp.ExpectedDailyRows = spanDays * int64(len(cidades))
-					if resp.ExpectedDailyRows > 0 {
-						pct := round1(float64(resp.TotalDailyRows) * 100.0 / float64(resp.ExpectedDailyRows))
-						if pct > 100 {
-							pct = 100
-						}
-						resp.CoveragePct = pct
+		if r.FirstDate.Valid && len(cidades) > 0 {
+			spanDays := int64(anchorDate.DaysSince(r.FirstDate.Date)) + 1
+			if spanDays > 0 {
+				resp.ExpectedDailyRows = spanDays * int64(len(cidades))
+				if resp.ExpectedDailyRows > 0 {
+					pct := round1(float64(resp.TotalDailyRows) * 100.0 / float64(resp.ExpectedDailyRows))
+					if pct > 100 {
+						pct = 100
 					}
-					distinctDays := int64(0)
-					if r.DistinctDays.Valid {
-						distinctDays = r.DistinctDays.Int64
-					}
-					if spanDays > distinctDays {
-						resp.MissingDays = spanDays - distinctDays
-					}
+					resp.CoveragePct = pct
+				}
+				distinctDays := int64(0)
+				if r.DistinctDays.Valid {
+					distinctDays = r.DistinctDays.Int64
+				}
+				if spanDays > distinctDays {
+					resp.MissingDays = spanDays - distinctDays
 				}
 			}
 		}
-		return &struct{ Body PipelineHealthResponse }{Body: resp}, nil
-	})
+	}
+	return resp, nil
 }

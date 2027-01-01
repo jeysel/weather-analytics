@@ -3,7 +3,9 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -48,6 +50,7 @@ type Renderer struct {
 	publicBaseURL string
 	cities        []CitySlug
 	citiesBySlug  map[string]CitySlug
+	geojsonETag   string
 }
 
 type templateData struct {
@@ -80,6 +83,12 @@ func NewRendererWithBaseURL(staticFS fs.FS, publicBaseURL string) (*Renderer, er
 	cities, bySlug, err := LoadCitySlugs(staticFS)
 	if err != nil {
 		return nil, err
+	}
+
+	var geojsonETag string
+	if rawGeo, geoErr := fs.ReadFile(staticFS, "sc-municipios.geojson"); geoErr == nil {
+		sum := sha256.Sum256(rawGeo)
+		geojsonETag = fmt.Sprintf("%q", hex.EncodeToString(sum[:16]))
 	}
 
 	baseURL := strings.TrimRight(publicBaseURL, "/")
@@ -119,6 +128,7 @@ func NewRendererWithBaseURL(staticFS fs.FS, publicBaseURL string) (*Renderer, er
 		publicBaseURL: baseURL,
 		cities:        cities,
 		citiesBySlug:  bySlug,
+		geojsonETag:   geojsonETag,
 	}, nil
 }
 
@@ -175,11 +185,22 @@ func (r *Renderer) RegisterRoutes(router chi.Router) {
 	// Redirecionamentos 308 sem cadeia (spec 044) com Cache-Control: max-age=3600.
 	r.registerRedirects(router)
 
-	// Assets estáticos servidos sob /static/api/ com Cache-Control: immutable para assets com hash.
+	// Assets estáticos servidos sob /static/api/ com Cache-Control: immutable para assets com hash
+	// e max-age=86400 + ETag para sc-municipios.geojson (spec 050).
 	fileServer := http.StripPrefix("/static/api/", http.FileServer(http.FS(r.staticFS)))
 	router.Get("/static/api/*", func(w http.ResponseWriter, req *http.Request) {
-		if strings.HasPrefix(req.URL.Path, "/static/api/assets/") {
+		switch {
+		case strings.HasPrefix(req.URL.Path, "/static/api/assets/"):
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		case req.URL.Path == "/static/api/sc-municipios.geojson":
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			if r.geojsonETag != "" {
+				w.Header().Set("ETag", r.geojsonETag)
+				if etagMatches(req.Header.Get("If-None-Match"), r.geojsonETag) {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			}
 		}
 		fileServer.ServeHTTP(w, req)
 	})
@@ -289,4 +310,18 @@ func (r *Renderer) render(w http.ResponseWriter, status int, tmplName string, da
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
+}
+
+func etagMatches(header, etag string) bool {
+	if header == "" || etag == "" {
+		return false
+	}
+	for _, part := range strings.Split(header, ",") {
+		tag := strings.TrimSpace(part)
+		tag = strings.TrimPrefix(tag, "W/")
+		if tag == "*" || tag == etag {
+			return true
+		}
+	}
+	return false
 }

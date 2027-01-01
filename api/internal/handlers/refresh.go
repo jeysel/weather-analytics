@@ -45,6 +45,12 @@ func (s *Service) refreshOnce(ctx context.Context) error {
 		return err
 	}
 	// Só consulta o BigQuery se a coleta mudou: a chave do cache é a própria coleta.
-	_, err := s.getHomeResumoCached(ctx)
-	return err
+	var firstErr error
+	if _, err := s.getHomeResumoCached(ctx); err != nil {
+		firstErr = err
+	}
+	if _, err := s.getPipelineHealthCached(ctx); err != nil && firstErr == nil {
+		firstErr = err
+	}
+	return firstErr
 }

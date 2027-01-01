@@ -115,6 +115,7 @@ func TestHomeCacheNeverServesOldWeekOnErrorOrDuringCompute(t *testing.T) {
 func TestClosedDayCachesRefreshOnSameDayReload(t *testing.T) {
 	paths := map[string]string{
 		"home":            "/api/v1/home/resumo",
+		"pipeline-health": "/api/v1/ref/pipeline-health",
 		"cidades/resumo":  "/api/v1/cidades/resumo?city=Joinville",
 		"dias-sem-chuva":  "/api/v1/precipitacao/dias-sem-chuva",
 		"extremos/mun":    "/api/v1/extremos/municipios?days=30",
@@ -214,6 +215,50 @@ func TestRefreshWarmsHomeAndRetriesAfterFailure(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("a rotina deveria parar com o contexto")
+	}
+}
+
+func TestPipelineHealthWarmedByRefresherAndFailureNotCached(t *testing.T) {
+	var phCalls atomic.Int32
+	var failPH atomic.Bool
+
+	fake := defaultFakeBQ()
+	base := fake.queryFn
+	fake.queryFn = func(sql string, params map[string]any, dest any) error {
+		if _, ok := dest.(*[]pipelineHealthBQRow); ok {
+			phCalls.Add(1)
+			if failPH.Load() {
+				return errors.New("falha simulada em pipeline-health")
+			}
+		}
+		return base(sql, params, dest)
+	}
+
+	r := chi.NewRouter()
+	svc := NewService(fake)
+	svc.RegisterAll(humachi.New(r, NewHumaConfig()))
+
+	// Falha no cálculo não grava no cache e retorna 500.
+	failPH.Store(true)
+	recFail := httptest.NewRecorder()
+	r.ServeHTTP(recFail, httptest.NewRequest(http.MethodGet, "/api/v1/ref/pipeline-health", nil))
+	if recFail.Code != http.StatusInternalServerError {
+		t.Fatalf("esperado 500 em falha, obtido %d", recFail.Code)
+	}
+
+	// Recupera e aquece via refreshOnce: visitante não consulta o BigQuery.
+	failPH.Store(false)
+	if err := svc.refreshOnce(context.Background()); err != nil {
+		t.Fatalf("refreshOnce falhou: %v", err)
+	}
+	callsAfterWarm := phCalls.Load()
+	recOK := httptest.NewRecorder()
+	r.ServeHTTP(recOK, httptest.NewRequest(http.MethodGet, "/api/v1/ref/pipeline-health", nil))
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("esperado 200 após aquecimento, obtido %d: %s", recOK.Code, recOK.Body.String())
+	}
+	if phCalls.Load() != callsAfterWarm {
+		t.Fatalf("esperadas 0 consultas ao BigQuery com cache aquecido, executou %d", phCalls.Load()-callsAfterWarm)
 	}
 }
 
