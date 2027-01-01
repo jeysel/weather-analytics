@@ -124,6 +124,7 @@ Rodado 1×/dia via `pipeline/run_pipeline.sh` (com `dbt-bigquery==1.9.1` / `dbt-
   - Sistema visual editorial em `web/src/tokens.css` e `web/src/style.css`, sem emojis e sem Material 3.
   - Tipografia Archivo variável local (`@fontsource-variable/archivo`, SIL OFL 1.1) com preload do subconjunto latino resolvido pelo manifest do Vite.
   - ECharts modular (`web/src/charts.ts`) com code splitting dinâmico por página (`web/src/main.ts`) e componentes reutilizáveis em `web/src/components/`.
+  - **Estabilidade de layout e carregamento (specs 048, 049 e 051):** páginas de dados nascem no SSR com placeholders estruturais (`.kpi-item`, `#home-spotlight`, `.period-group`, `.chart-legend--map`) e `aria-busy="true"` no contêiner principal, sem injetar esqueletos que deslocam o topo. Larguras de `<select>` são fixadas por papel de campo (`.select--city`, `.select--meso`, `.select--metric`, `.select--severity`, `.select--sort`) no desktop e `.filter-field` ocupa 100% da linha até `480px`. Em recargas de filtro (> 150 ms), `createLoadingFeedback` esmaece apenas a área de resultados (`.is-reloading`) e exibe `"Atualizando dados"` em `role="status"` (`position: fixed`, respeitando `prefers-reduced-motion`); `createRequestController().begin` garante que requisições abortadas nunca encerrem o `aria-busy` de uma requisição mais recente.
   - Formatação pt-BR centralizada em `web/src/format.ts` e exportação CSV (`;`, vírgula decimal, UTF-8 com BOM) em `web/src/components/table.ts`.
   - Sazonalidade exposta na página `/metodologia` via `/api/v1/temperatura/sazonal` com período dinâmico (`first_date`, `last_date`, `days_count`).
 - **`generate_schema_name`:** macro em `dbt/macros/weather_utils.sql` materializa schemas exatamente como configurados (`staging`, `intermediate`, `marts`, `seeds`), sem prefixo do dataset base.
@@ -131,7 +132,7 @@ Rodado 1×/dia via `pipeline/run_pipeline.sh` (com `dbt-bigquery==1.9.1` / `dbt-
 
 ## CI/CD e promoção
 
-- **Pull requests e `main`:** `build-and-push-api.yml` roda os testes Go da API e um smoke test da imagem com `--read-only`. `build-and-push.yml` roda os testes Go da ingestão e o `dbt parse`. Cada workflow só dispara quando arquivos dos seus caminhos mudam.
+- **Pull requests e `main`:** `build-and-push-api.yml` verifica `gofmt`, `go vet ./...`, roda `go test -v -race ./...` em `api/`, executa `npm ci`, `npm test` e `npm run build` em `web/` e faz um smoke test da imagem com `--read-only`. `build-and-push.yml` verifica `gofmt`, `go vet ./...`, roda `go test -v -race ./...` em `ingest/` e executa `dbt parse`. Cada workflow só dispara quando arquivos dos seus caminhos mudam.
 - **API:** um push na `main` publica a imagem com a tag do SHA curto e grava essa tag no overlay de staging, que o Argo CD sincroniza sozinho. A produção é manual: alterar `newTag` em `deploy/k8s/api/overlays/production/`, fazer commit e sincronizar a aplicação no Argo CD.
 - **Pipeline:** um push na `main` publica `weather-pipeline` com as tags do SHA curto e `latest`. O agendamento fica no repositório privado de infra, com a imagem fixada pela tag do SHA curto: a carga diária só muda quando essa tag é alterada e sincronizada no Argo CD.
 - **`[skip ci]`:** usado em commits só de documentação ou de deploy, para não gerar imagem.

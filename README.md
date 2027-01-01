@@ -40,7 +40,7 @@ flowchart LR
 | **Warehouse** | Google BigQuery | Datasets `weather_raw`, `staging`, `intermediate`, `marts` e `seeds` (`southamerica-east1`) |
 | **Transformação & Qualidade** | dbt (`dbt-bigquery`) | Modelagem em camadas, testes genéricos/singulares, `source freshness` e execução via `dbt build` |
 | **Serving & Frontend** | Go 1.26 (`chi/v5` + `Huma v2` + `html/template` + `embed.FS`) + Vite/TypeScript + ECharts modular | 5 páginas de dados + 2 institucionais + 295 páginas de município (`/cidades/{slug}`), OpenAPI 3.1 (`/openapi.json`, `/docs`), `/health` + `/ready`, `/sitemap.xml`, `/robots.txt` e 38 endpoints `/api/v1/*` (10 marcados como `deprecated`) ancorados no dia fechado com `MaxBytesBilled` e cache em memória; sistema visual editorial com fonte Archivo local e code splitting por página; imagem `distroless` ([medições](#medições-da-migração-para-go)) |
-| **CI/CD** | GitHub Actions + GHCR | Testes automatizados (`go test -v -race ./...`), `dbt parse`, smoke test de container `--read-only`, publicação de imagens Docker e Dependabot semanal (Go, npm e actions) |
+| **CI/CD** | GitHub Actions + GHCR | `gofmt`, `go vet`, `go test -v -race ./...`, testes/build de `web/` (`npm test` + `npm run build`), `dbt parse`, smoke test de container `--read-only`, publicação de imagens Docker e Dependabot semanal (Go, npm e actions) |
 
 ---
 
