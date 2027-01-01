@@ -347,3 +347,29 @@ func TestSEOEndpointsAndMetaTags(t *testing.T) {
 		t.Fatalf("robots.txt inválido: %d %s", recRob.Code, recRob.Body.String())
 	}
 }
+
+func TestHomeSSRStabilityPlaceholders(t *testing.T) {
+	h := newTestRouter(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperado 200 na Home, obtido %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`id="home-main" aria-busy="true"`,
+		`<div class="city-spotlight" id="home-spotlight">`,
+		`<a id="spot-nome" href="/cidades">Município em destaque</a>`,
+		`id="home-kpis"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Home SSR sem %q", want)
+		}
+	}
+	if strings.Contains(body, `id="home-spotlight" hidden`) {
+		t.Errorf("#home-spotlight não deve iniciar com hidden no SSR")
+	}
+	if got := strings.Count(body, `class="kpi-item"`); got != 3 {
+		t.Errorf("esperados 3 .kpi-item iniciais em #home-kpis, obtido %d", got)
+	}
+}

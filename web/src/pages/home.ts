@@ -5,7 +5,7 @@ import { renderDotComparison } from "../components/dot-comparison";
 import { renderHistoryBand, type HistoryBandPoint } from "../components/history-band";
 import { renderMetricStrip, type MetricComparisonItem } from "../components/metric-comparison";
 import { buildRoundedPieces, renderSCMap, type MapPiece } from "../components/sc-map";
-import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { clearState, renderEmptyState, renderErrorState } from "../components/states";
 import {
   fmt1,
   fmtPctDelta,
@@ -115,10 +115,29 @@ function mapPiecesFor(
 }
 
 export function initHome(): void {
+  const mainEl = document.getElementById("home-main");
   const stateEl = document.getElementById("home-state");
+  const kpisEl = document.getElementById("home-kpis");
+  const spotEl = document.getElementById("home-spotlight");
   let dataCache: HomeResumo | null = null;
   let activeMetric: HomeMetricKey = "temp_max_abs";
   let selectedCity: HomeMunicipio | null = null;
+
+  const setLoading = (busy: boolean) => {
+    if (mainEl === null) return;
+    if (busy) {
+      mainEl.setAttribute("aria-busy", "true");
+    } else {
+      mainEl.removeAttribute("aria-busy");
+    }
+  };
+
+  const showUnavailable = (titulo: string, texto: string) => {
+    setText("home-titulo", titulo);
+    setText("home-texto", texto);
+    if (spotEl !== null) spotEl.hidden = true;
+    if (kpisEl !== null) kpisEl.hidden = true;
+  };
 
   const setText = (id: string, text: string) => {
     const el = document.getElementById(id);
@@ -369,19 +388,38 @@ export function initHome(): void {
     }
   });
 
-  const load = async () => {
-    renderSkeleton(stateEl, 3, false);
+  const load = async (fromRetry = false) => {
+    setLoading(true);
+    if (fromRetry && stateEl !== null) {
+      const btn = stateEl.querySelector<HTMLButtonElement>("button");
+      if (btn !== null) {
+        btn.disabled = true;
+        btn.textContent = "Carregando…";
+      }
+    }
     try {
       const res = await fetch("/api/v1/home/resumo");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const payload = (await res.json()) as HomeResumo;
       clearState(stateEl);
       if (payload.municipios.length === 0) {
+        showUnavailable(
+          "Resumo da semana sem dados fechados",
+          "Ainda não há dados fechados disponíveis para compor a semana.",
+        );
         renderEmptyState(stateEl, "Ainda não há dados fechados disponíveis para compor a semana.");
+        return;
       }
+      if (kpisEl !== null) kpisEl.hidden = false;
       renderAll(payload);
     } catch {
-      renderErrorState(stateEl, "Não foi possível carregar o resumo da semana.", () => void load());
+      showUnavailable(
+        "Resumo da semana indisponível",
+        "Não foi possível obter os dados fechados no momento.",
+      );
+      renderErrorState(stateEl, "Não foi possível carregar o resumo da semana.", () => void load(true));
+    } finally {
+      setLoading(false);
     }
   };
 

@@ -1,5 +1,5 @@
 {{ define "content" }}
-<div class="page-main">
+<div class="page-main" id="home-main" aria-busy="true">
   <div id="home-state" class="section" hidden></div>
 
   <section class="hero-grid" aria-labelledby="home-titulo">
@@ -15,10 +15,10 @@
         <datalist id="home-municipios-list"></datalist>
       </div>
 
-      <div class="city-spotlight" id="home-spotlight" hidden>
+      <div class="city-spotlight" id="home-spotlight">
         <div>
-          <div class="city-spotlight__name"><a id="spot-nome" href="/cidades"></a></div>
-          <div class="caption" id="spot-macro"></div>
+          <div class="city-spotlight__name"><a id="spot-nome" href="/cidades">Município em destaque</a></div>
+          <div class="caption" id="spot-macro">Santa Catarina</div>
         </div>
         <dl class="kv-list">
           <dt>Média das máximas da semana</dt>
@@ -47,7 +47,36 @@
     </div>
   </section>
 
-  <section id="home-kpis" class="kpi-strip" aria-label="Indicadores da semana"></section>
+  <section id="home-kpis" class="kpi-strip" aria-label="Indicadores da semana">
+    <div class="kpi-item">
+      <div class="kpi-item__label">Média das máximas</div>
+      <div class="kpi-item__row"><span class="kpi-item__value">—</span></div>
+      <div class="kpi-item__sub">—</div>
+      <div class="kpi-peak">
+        <div class="kpi-peak__head">Maior da semana</div>
+        <div class="kpi-peak__line"><span class="kpi-peak__value">—</span></div>
+      </div>
+    </div>
+    <div class="kpi-item">
+      <div class="kpi-item__label">Média das mínimas</div>
+      <div class="kpi-item__row"><span class="kpi-item__value">—</span></div>
+      <div class="kpi-item__sub">—</div>
+      <div class="kpi-peak">
+        <div class="kpi-peak__head">Menor da semana</div>
+        <div class="kpi-peak__line"><span class="kpi-peak__value">—</span></div>
+      </div>
+    </div>
+    <div class="kpi-item">
+      <div class="kpi-item__label">Chuva acumulada, média por município</div>
+      <div class="kpi-item__row"><span class="kpi-item__value">—</span></div>
+      <div class="kpi-item__sub">—</div>
+      <div class="kpi-peak">
+        <div class="kpi-peak__head">Maior da semana</div>
+        <div class="kpi-peak__line"><span class="kpi-peak__value">—</span></div>
+        <div class="kpi-peak__line"><span class="kpi-peak__value">—</span></div>
+      </div>
+    </div>
+  </section>
 
   <section class="section two-col">
     <div class="two-col__wide">
