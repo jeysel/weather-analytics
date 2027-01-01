@@ -150,4 +150,5 @@ Rodado 1×/dia via `pipeline/run_pipeline.sh` (com `dbt-bigquery==1.9.1` / `dbt-
 Ao conferir o ambiente publicado por script ou linha de comando:
 
 - Faça **um pedido por vez**, com pausa de pelo menos **2 segundos** entre eles.
+- **Nunca peça caminhos sensíveis ao domínio público** (`/.env`, `/.git`, `/_profiler`, `/cgi-bin`, `.php`, `wp-*`, etc.): a jail `nginx-recon-scan` usa `maxretry = 1` independente do status HTTP e bane o IP imediatamente. Valide esses caminhos apenas em testes automatizados locais (como `TestSensitivePathsReturn404`) e use rotas neutras inexistentes em produção.
 - Em caso de recusa (ex.: HTTP 403 ou 429) ou erro inesperado de acesso, **pare imediatamente** e avise o mantenedor, sem insistir com novas tentativas.

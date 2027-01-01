@@ -511,3 +511,17 @@ func TestOtherPagesSSRStabilityPlaceholders(t *testing.T) {
 		}
 	}
 }
+
+func TestSensitivePathsReturn404(t *testing.T) {
+	h := newTestRouter(t)
+
+	for _, p := range []string{"/.env", "/.env.local", "/.git/config"} {
+		t.Run(p, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("GET %s: esperado 404 Not Found, obtido %d", p, rec.Code)
+			}
+		})
+	}
+}
