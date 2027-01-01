@@ -4,7 +4,7 @@
 import { setPageMetaDate } from "../components/page-header";
 import { mountPeriodControl } from "../components/period-control";
 import { buildIntegerPieces, buildRoundedPieces, renderSCMap } from "../components/sc-map";
-import { clearState, renderEmptyState, renderErrorState } from "../components/states";
+import { clearState, createLoadingFeedback, renderEmptyState, renderErrorState } from "../components/states";
 import { downloadCSV, renderTable, type RowDef } from "../components/table";
 import { fmt1, fmtInt, formatarDataISO, slugifyCity } from "../format";
 import { HEAT_SCALE, RAIN_SCALE } from "../labels";
@@ -318,10 +318,11 @@ export function initMapa(): void {
   };
 
   const mainEl = document.getElementById("mapa-main");
+  const loading = createLoadingFeedback(mainEl);
   const loadAll = async () => {
     syncControlsUI();
-    const signal = reqCtrl.nextSignal();
-    mainEl?.setAttribute("aria-busy", "true");
+    const req = reqCtrl.begin((busy) => loading.setBusy(busy));
+    const { signal } = req;
 
     try {
       const metaPromise = fetch("/api/v1/ref/daily-meta", { signal });
@@ -503,14 +504,14 @@ export function initMapa(): void {
         }
       }
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (isAbortError(err) || !req.isCurrent()) return;
       const cap = document.getElementById("mapa-caption");
       if (cap && cap.textContent?.startsWith("Carregando")) cap.textContent = "Dados diários fechados";
       const fraseEl = document.getElementById("mapa-extremo-frase");
       if (fraseEl) fraseEl.textContent = "";
       renderErrorState(stateEl, "Não foi possível carregar os dados do mapa.", () => void loadAll());
     } finally {
-      mainEl?.removeAttribute("aria-busy");
+      req.finish();
     }
   };
 

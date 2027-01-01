@@ -1345,6 +1345,39 @@ h3 {
   border-color: var(--series-a);
 }
 
+/* Sinalização de recarga de filtros sem salto de layout (spec 051) */
+.page-main > section.section,
+.page-main .kpi-strip {
+  transition: opacity 150ms ease;
+}
+
+.page-main.is-reloading > section.section,
+.page-main.is-reloading .kpi-strip {
+  opacity: 0.45;
+}
+
+.reload-status {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-main > section.section,
+  .page-main .kpi-strip {
+    transition: none;
+  }
+}
+
 .skeleton {
   height: 18px;
   background: var(--line);

@@ -3,7 +3,7 @@
 
 import { setPageMetaDate } from "../components/page-header";
 import { mountPeriodControl } from "../components/period-control";
-import { clearState, renderEmptyState, renderErrorState } from "../components/states";
+import { clearState, createLoadingFeedback, renderEmptyState, renderErrorState } from "../components/states";
 import { renderTable } from "../components/table";
 import { fmt1, fmtInt, fmtSigned, formatarDataISO, slugifyCity } from "../format";
 import { EXTREME_ALERT_TYPES } from "../labels";
@@ -112,9 +112,10 @@ export function initAlertas(): void {
   };
 
   const mainEl = document.getElementById("alertas-main");
+  const loading = createLoadingFeedback(mainEl);
   const loadAll = async () => {
-    const signal = reqCtrl.nextSignal();
-    mainEl?.setAttribute("aria-busy", "true");
+    const req = reqCtrl.begin((busy) => loading.setBusy(busy));
+    const { signal } = req;
     const qs = new URLSearchParams({ days: String(days) });
     if (meso !== "Todas") qs.set("meso", meso);
     if (severity !== "") qs.set("severity", severity);
@@ -202,12 +203,12 @@ export function initAlertas(): void {
       if (prevBtn) prevBtn.hidden = offset <= 0;
       if (nextBtn) nextBtn.hidden = offset + PAGE_SIZE >= totalCount;
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (isAbortError(err) || !req.isCurrent()) return;
       const cap = document.getElementById("alertas-caption");
       if (cap && cap.textContent?.startsWith("Carregando")) cap.textContent = "Dados diários fechados";
       renderErrorState(stateEl, "Não foi possível carregar os alertas.", () => void loadAll());
     } finally {
-      mainEl?.removeAttribute("aria-busy");
+      req.finish();
     }
   };
 
