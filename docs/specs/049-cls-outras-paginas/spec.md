@@ -34,8 +34,8 @@ Medição em produção (01/01/2027) e reprodução local com API simulada (atra
 | Decisão | Alternativa considerada | Motivo |
 |---|---|---|
 | Reutilizar o padrão de `.kpi-item` SSR da Spec 048 em `#cidade-semana-kpis` e `#cidade-mes-seca-kpis` | Criar novo componente ou fixar `min-height` por breakpoint | Acompanha automaticamente o grid responsivo em 412, 768 e 1350 px com código uniforme. |
-| Solução única de CSS para `.filter-field select` (`width: 200px` no desktop, `100%` no mobile) e `.period-group:empty` (`min-width: 218px; min-height: 44px`) | Ajustes manuais isolados por página | Cobre `/comparativo`, `/alertas`, `/mapa` e abas de `/cidades/{slug}` de uma só vez. |
-| `html { scrollbar-gutter: stable; }` + `min-height` no contêiner da tabela de `/alertas` | Apenas aumentar altura de `main` | Elimina tanto o salto vertical do rodapé quanto o deslocamento horizontal de `7,5 px` causado pelo surgimento da scrollbar. |
+| Solução única de CSS por papel de campo (`.select--city` 268 px, `.select--meso` 260 px, `.select--metric` 312 px, `.select--severity` 150 px, `.select--sort` 200 px; `100%` no mobile) e `.period-group:empty` (`min-width: 218px; min-height: 44px`) | Largura única de 200 px para todos os `<select>` | Evita corte de opções longas (`Santa Terezinha do Progresso`, `Foz do Rio Itajaí / Nordeste`, `Velocidade máxima do vento (km/h)`) e mantém o layout da `.filter-bar` estável desde o SSR. |
+| `html { scrollbar-gutter: stable; }` + `#alertas-main[aria-busy="true"] .alertas-table-wrap { min-height: 420px }` | `min-height` fixo permanente na tabela | Impede o salto do rodapé e da barra de rolagem durante o carregamento sem deixar vazio grande quando há poucos ou zero alertas. |
 | Preservar `renderSkeleton` nas abas "Dia a dia" e "Hora a hora" de `/cidades/{slug}` | Remover `renderSkeleton` globalmente | Essas abas só carregam após clique do usuário (`hadRecentInput`) e se beneficiam de feedback visual explícito. |
 
 ### Componentes afetados
@@ -60,18 +60,19 @@ Medição em produção (01/01/2027) e reprodução local com API simulada (atra
 - `web/src/style.css`
 
 ## Validação local (01/01/2027)
-Medido na build local com API simulada (`220 ms` nas rotas `/api/v1/*` e `80 ms` nos chunks JS), mediana de 3 execuções em Chromium headless (`PerformanceObserver` `layout-shift`, janela de sessão):
+Medido na mesma configuração contra o commit anterior (`61aab99`, via worktree temporário) e o código atual, com atraso de `900 ms` nas rotas `/api/v1/*` e `60 ms` nos chunks JS. Em todas as 90 execuções foi confirmado programaticamente `first-contentful-paint < primeira resposta /api/v1/*` (`20–36 ms < 971–978 ms`). Mediana de 3 execuções em Chromium headless (`PerformanceObserver` `layout-shift`, janela de sessão):
 
-| Página | `412×823` (antes → depois) | `768×1024` (antes → depois) | `1350×940` (antes → depois) |
+| Página | `412×823` (`61aab99` → depois) | `768×1024` (`61aab99` → depois) | `1350×940` (`61aab99` → depois) |
 |---|---:|---:|---:|
-| `/cidades/florianopolis` | `0,0000` *(prod: `0,508`)* → **`0,0000`** | `0,3103` → **`0,0011`** | `0,1643` → **`0,0082`** |
-| `/comparativo` | `0,0034` → **`0,0000`** | `0,2606` → **`0,0041`** | `0,4051` → **`0,0028`** |
-| `/alertas` | `0,0000` *(prod: `0,019`)* → **`0,0000`** | `0,6424` → **`0,0034`** | `0,5485` → **`0,0048`** |
-| `/mapa` | `0,0000` → **`0,0000`** | `0,0472` → **`0,0001`** | `0,0858` → **`0,0000`** |
-| `/cidades` | `0,0000` *(prod: `0,046`)* → **`0,0000`** | `0,0963` → **`0,0002`** | `0,0662` → **`0,0000`** |
+| `/cidades/florianopolis` | `0,5075` → **`0,0000`** | `0,3103` → **`0,0011`** | `0,1643` → **`0,0082`** |
+| `/comparativo` | `0,0738` → **`0,0760`** | `0,2606` → **`0,0012`** | `0,4051` → **`0,0003`** |
+| `/alertas` | `0,0805` → **`0,0686`** | `0,7360` → **`0,0034`** | `0,5493` → **`0,0054`** |
+| `/mapa` | `0,0164` → **`0,0000`** | `0,0472` → **`0,0001`** | `0,0858` → **`0,0001`** |
+| `/cidades` | `0,0462` → **`0,0000`** | `0,0963` → **`0,0002`** | `0,0662` → **`0,0000`** |
 
+- Estados de erro (HTTP 500) e lista vazia testados nas 5 páginas: `aria-busy` removido, zero ocorrências de `"Carregando..."` ou `"—"` em KPIs visíveis, e em `/alertas` `.alertas-table-wrap` recolhe para `46 px` (erro) e `2 px` (vazio), sem espaço em branco artificial.
+- Capturas conferidas em `412`, `768` e `1350 px` com as maiores opções selecionadas (`Santa Terezinha do Progresso`, `Presidente Castello Branco`, `Balneário Arroio do Silva`, `Velocidade máxima do vento (km/h)`, `Foz do Rio Itajaí / Nordeste`): nenhum texto cortado.
 - Testes: `web` (`npm test` 12/12 + `npm run build`) e `api` (`go test -race ./...`, incluindo `TestOtherPagesSSRStabilityPlaceholders`) verdes.
-- Capturas de tela conferidas antes e depois em `412 px` e `1350 px`.
 - `renderSkeleton` preservado nas abas sob demanda "Dia a dia" e "Hora a hora" de `/cidades/{slug}`.
 
 ## Ver também

@@ -135,6 +135,9 @@ export function initAlertas(): void {
       if (metaRes.ok) {
         const meta = (await metaRes.json()) as { max_date: string | null };
         setPageMetaDate("alertas-caption", meta.max_date);
+      } else {
+        const cap = document.getElementById("alertas-caption");
+        if (cap) cap.textContent = "Dados diários fechados";
       }
 
       const tipos = (await tipoRes.json()) as { rows: PorTipoRow[] };
@@ -200,6 +203,8 @@ export function initAlertas(): void {
       if (nextBtn) nextBtn.hidden = offset + PAGE_SIZE >= totalCount;
     } catch (err) {
       if (isAbortError(err)) return;
+      const cap = document.getElementById("alertas-caption");
+      if (cap && cap.textContent?.startsWith("Carregando")) cap.textContent = "Dados diários fechados";
       renderErrorState(stateEl, "Não foi possível carregar os alertas.", () => void loadAll());
     } finally {
       mainEl?.removeAttribute("aria-busy");

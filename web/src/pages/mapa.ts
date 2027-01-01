@@ -387,9 +387,14 @@ export function initMapa(): void {
       if (metaRes.ok) {
         const dm = (await metaRes.json()) as { max_date: string | null };
         setPageMetaDate("mapa-caption", dm.max_date);
+      } else {
+        const cap = document.getElementById("mapa-caption");
+        if (cap) cap.textContent = "Dados diários fechados";
       }
 
       if (rows.length === 0) {
+        const fraseEl = document.getElementById("mapa-extremo-frase");
+        if (fraseEl) fraseEl.textContent = "";
         renderEmptyState(stateEl, "Sem dados fechados para o filtro selecionado.");
       }
       renderData(rows);
@@ -499,6 +504,10 @@ export function initMapa(): void {
       }
     } catch (err) {
       if (isAbortError(err)) return;
+      const cap = document.getElementById("mapa-caption");
+      if (cap && cap.textContent?.startsWith("Carregando")) cap.textContent = "Dados diários fechados";
+      const fraseEl = document.getElementById("mapa-extremo-frase");
+      if (fraseEl) fraseEl.textContent = "";
       renderErrorState(stateEl, "Não foi possível carregar os dados do mapa.", () => void loadAll());
     } finally {
       mainEl?.removeAttribute("aria-busy");

@@ -193,6 +193,10 @@ function initIndex(): void {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       clearState(stateEl);
       const data = (await res.json()) as { rows: { city_name: string; mesoregion: string | null; temp_max: number | null }[] };
+      if (data.rows.length === 0) {
+        renderEmptyState(stateEl, "Ainda não há dados fechados disponíveis para exibir o mapa.");
+        return;
+      }
       void renderSCMap({
         chartId: "cidades-mapa",
         legendId: "cidades-mapa-legenda",
@@ -562,10 +566,15 @@ function initDetail(cityName: string): void {
 
       renderMetricStrip(mesKpiHost, kpis);
       renderMesesTab(resumo.meses);
+    } else {
+      const mesKpiHost = document.getElementById("cidade-mes-seca-kpis");
+      renderErrorState(mesKpiHost, "Não foi possível carregar o resumo mensal.", () => void loadResumoAndMeses());
     }
 
     const metaLine = document.getElementById("cidade-meta-linha");
-    if (metaLine && metaParts.length > 0) metaLine.textContent = metaParts.join(" · ");
+    if (metaLine) {
+      metaLine.textContent = metaParts.length > 0 ? metaParts.join(" · ") : "Município de Santa Catarina";
+    }
 
     // Alertas extremos (30d)
     const alertasTbl = document.getElementById("tabela-cidade-alertas") as HTMLTableElement | null;

@@ -451,8 +451,28 @@ h3 {
 }
 
 .filter-field select {
-  width: 200px;
   max-width: 100%;
+}
+
+.select--city {
+  width: 268px;
+}
+
+.select--meso {
+  width: 260px;
+}
+
+.select--metric {
+  width: 312px;
+}
+
+.select--severity {
+  width: 150px;
+  min-width: 150px;
+}
+
+.select--sort {
+  width: 200px;
 }
 
 .input--search {
@@ -764,7 +784,7 @@ h3 {
   font-size: 15px;
 }
 
-.alertas-table-wrap {
+#alertas-main[aria-busy="true"] .alertas-table-wrap {
   min-height: 420px;
 }
 

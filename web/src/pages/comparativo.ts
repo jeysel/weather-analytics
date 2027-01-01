@@ -235,41 +235,69 @@ export function initComparativo(): void {
     );
   });
 
-  void (async () => {
+  const initSelects = async () => {
     mainEl?.setAttribute("aria-busy", "true");
-    const [metaRes, cidadesRes] = await Promise.all([
-      fetch("/api/v1/ref/daily-meta"),
-      fetch("/api/v1/ref/cidades"),
-    ]);
-    if (metaRes.ok) {
-      const m = (await metaRes.json()) as { max_date: string | null };
-      setPageMetaDate("cmp-caption", m.max_date);
-    }
-    const cidades: string[] = cidadesRes.ok ? ((await cidadesRes.json()) as string[]) : [];
-
-    const fill = (el: HTMLSelectElement | null, keepFirst = false) => {
-      if (!el) return;
-      if (!keepFirst) el.replaceChildren();
-      for (const v of cidades) {
-        const opt = document.createElement("option");
-        opt.value = v;
-        opt.textContent = v;
-        el.appendChild(opt);
+    try {
+      const [metaRes, cidadesRes] = await Promise.all([
+        fetch("/api/v1/ref/daily-meta"),
+        fetch("/api/v1/ref/cidades"),
+      ]);
+      if (metaRes.ok) {
+        const m = (await metaRes.json()) as { max_date: string | null };
+        setPageMetaDate("cmp-caption", m.max_date);
+      } else {
+        const cap = document.getElementById("cmp-caption");
+        if (cap) cap.textContent = "Dados diários fechados";
       }
-    };
-    fill(selA);
-    fill(selB);
-    fill(selC, true);
+      if (!cidadesRes.ok) throw new Error(`HTTP ${cidadesRes.status}`);
+      const cidades = (await cidadesRes.json()) as string[];
 
-    const defA = initParams.get("a") || "Florianópolis";
-    const defB = initParams.get("b") || "Chapecó";
-    const defC = initParams.get("c") || "São Joaquim";
-    if (selA && cidades.includes(defA)) selA.value = defA;
-    if (selB && cidades.includes(defB)) selB.value = defB;
-    if (selC && cidades.includes(defC)) selC.value = defC;
+      const fill = (el: HTMLSelectElement | null, keepFirst = false) => {
+        if (!el) return;
+        if (!keepFirst) el.replaceChildren();
+        for (const v of cidades) {
+          const opt = document.createElement("option");
+          opt.value = v;
+          opt.textContent = v;
+          el.appendChild(opt);
+        }
+      };
+      fill(selA);
+      fill(selB);
+      fill(selC, true);
 
-    void loadCidades();
-  })();
+      if (cidades.length === 0) {
+        renderEmptyState(stateEl, "Nenhum município disponível para comparação.");
+        mainEl?.removeAttribute("aria-busy");
+        return;
+      }
+
+      const defA = initParams.get("a") || "Florianópolis";
+      const defB = initParams.get("b") || "Chapecó";
+      const defC = initParams.get("c") || "São Joaquim";
+      if (selA && cidades.includes(defA)) selA.value = defA;
+      if (selB && cidades.includes(defB)) selB.value = defB;
+      if (selC && cidades.includes(defC)) selC.value = defC;
+
+      await loadCidades();
+    } catch {
+      const cap = document.getElementById("cmp-caption");
+      if (cap) cap.textContent = "Dados diários fechados";
+      for (const el of [selA, selB]) {
+        if (el) {
+          el.replaceChildren();
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "Indisponível";
+          el.appendChild(opt);
+        }
+      }
+      renderErrorState(stateEl, "Não foi possível carregar a lista de municípios.", () => void initSelects());
+      mainEl?.removeAttribute("aria-busy");
+    }
+  };
+
+  void initSelects();
 
   selA?.addEventListener("change", () => { syncURL(); void loadCidades(); });
   selB?.addEventListener("change", () => { syncURL(); void loadCidades(); });
