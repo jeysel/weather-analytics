@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   test:
-    name: Suíte de testes da API (Go 1.26 + -race)
+    name: Suíte de testes da API (Go 1.26 + -race) e frontend (web)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,9 +30,30 @@ jobs:
         with:
           go-version: "1.26"
           cache-dependency-path: api/go.sum
+      - name: Verifica formatação (gofmt)
+        working-directory: api
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Arquivos fora do gofmt:"; echo "$unformatted"; exit 1
+          fi
+      - name: go vet ./...
+        working-directory: api
+        run: go vet ./...
       - name: go test -v -race ./...
         working-directory: api
         run: go test -v -race ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - name: Frontend (npm ci, npm test, npm run build)
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
 
   build-api:
     name: Imagem da API + frontend

@@ -31,6 +31,16 @@ jobs:
         with:
           go-version: "1.26"
           cache-dependency-path: ingest/go.sum
+      - name: Verifica formatação (gofmt)
+        working-directory: ingest
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Arquivos fora do gofmt:"; echo "$unformatted"; exit 1
+          fi
+      - name: go vet ./...
+        working-directory: ingest
+        run: go vet ./...
       - name: go test -v -race ./...
         working-directory: ingest
         run: go test -v -race ./...

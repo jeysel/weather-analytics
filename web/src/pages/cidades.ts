@@ -396,212 +396,212 @@ function initDetail(cityName: string): void {
       ]);
       clearState(stateEl);
 
-    // Cabeçalho (macrorregião, altitude, dia fechado)
-    const metaParts: string[] = [];
-    if (listaRes && listaRes.ok) {
-      const raw = (await listaRes.json()) as CidadeMeta[] | { rows?: CidadeMeta[] };
-      const list = Array.isArray(raw) ? raw : (raw.rows ?? []);
-      const info = list.find((c) => c.city_name === cityName);
-      if (info) {
-        if (info.mesoregion) metaParts.push(info.mesoregion);
-        if (info.altitude_m !== null) metaParts.push(`Altitude: ${fmtInt(info.altitude_m)}\u00A0m`);
-      }
-    }
-
-    // Semana atual comparada ao típico
-    const semanaHost = document.getElementById("cidade-semana-kpis");
-    if (homeRes && homeRes.ok) {
-      const home = (await homeRes.json()) as HomeResumoLite;
-      const m = home.municipios.find((x) => x.nome === cityName);
-      const anosTxt = home.anos_comparados.length >= 3
-        ? `${home.anos_comparados[0]} a ${home.anos_comparados[home.anos_comparados.length - 1]}`
-        : "";
-      if (m) {
-        const precipTip = m.precip_semana_tipica ?? null;
-        const precipPct = precipTip !== null && precipTip > 0 && m.precip_semana !== null
-          ? ((m.precip_semana - precipTip) / precipTip) * 100
-          : null;
-        renderMetricStrip(semanaHost, [
-          {
-            label: "Média das máximas da semana",
-            value: `${fmt1(m.temp_max_media)}\u00A0°C`,
-            delta: m.diferenca_temp_max !== null ? `${fmtSigned(m.diferenca_temp_max)}\u00A0°C` : undefined,
-            deltaTone: (m.diferenca_temp_max ?? 0) > 0 ? "hot" : (m.diferenca_temp_max ?? 0) < 0 ? "cold" : "neutral",
-            subtext: m.temp_max_tipica !== null && anosTxt
-              ? `Típico: ${fmt1(m.temp_max_tipica)}\u00A0°C (${anosTxt})`
-              : "Sem histórico para comparar",
-          },
-          {
-            label: "Maior temperatura da semana",
-            value: `${fmt1(m.temp_max_abs ?? m.temp_max_ultimo_dia)}\u00A0°C`,
-            subtext: m.temp_max_abs_data ? `Em ${formatarDataISO(m.temp_max_abs_data)}` : undefined,
-          },
-          {
-            label: "Menor temperatura da semana",
-            value: `${fmt1(m.temp_min_abs ?? null)}\u00A0°C`,
-            subtext: m.temp_min_abs_data ? `Em ${formatarDataISO(m.temp_min_abs_data)}` : undefined,
-          },
-          {
-            label: "Chuva acumulada na semana",
-            value: `${fmt1(m.precip_semana)}\u00A0mm`,
-            delta: precipPct !== null ? fmtPctDelta(precipPct) : undefined,
-            deltaTone: "rain",
-            subtext: precipTip !== null && anosTxt
-              ? `Típico: ${fmt1(precipTip)}\u00A0mm (${anosTxt})`
-              : "Sem histórico para comparar",
-          },
-        ]);
-      } else {
-        renderEmptyState(semanaHost, "Sem dados fechados na última semana para este município.");
-      }
-    } else {
-      renderErrorState(semanaHost, "Não foi possível carregar o resumo da semana.", () => void loadResumoAndMeses());
-    }
-
-    // Extremos (30d, 12m e histórico completo)
-    if (recRes && recRes.ok) {
-      const rec = (await recRes.json()) as CidadeRecordesAPI;
-      const colHist = document.getElementById("cidade-extremos-col-hist");
-      if (colHist && rec.data_inicial) {
-        colHist.textContent = `Desde ${formatarDataISO(rec.data_inicial)}`;
-      }
-      const subEl = document.getElementById("cidade-extremos-sub");
-      if (subEl && rec.todo_historico && rec.data_inicial) {
-        subEl.textContent =
-          `Extremos estimados em dias fechados. Série disponível desde ${formatarDataISO(rec.data_inicial)} (${fmt1(rec.todo_historico.cobertura_pct)}% de cobertura).`;
-      }
-      const extTbl = document.getElementById("tabela-cidade-extremos") as HTMLTableElement | null;
-      if (extTbl) {
-        const j30 = rec.ultimos_30_dias;
-        const j12 = rec.ultimos_12_meses;
-        const jAll = rec.todo_historico;
-        renderTable(extTbl, [
-          {
-            cells: [
-              "Maior temperatura",
-              fmtExtremoCell(j30?.temp_max ?? null, j30?.temp_max_data ?? null, "°C"),
-              fmtExtremoCell(j12?.temp_max ?? null, j12?.temp_max_data ?? null, "°C"),
-              fmtExtremoCell(jAll?.temp_max ?? null, jAll?.temp_max_data ?? null, "°C"),
-            ],
-          },
-          {
-            cells: [
-              "Menor temperatura",
-              fmtExtremoCell(j30?.temp_min ?? null, j30?.temp_min_data ?? null, "°C"),
-              fmtExtremoCell(j12?.temp_min ?? null, j12?.temp_min_data ?? null, "°C"),
-              fmtExtremoCell(jAll?.temp_min ?? null, jAll?.temp_min_data ?? null, "°C"),
-            ],
-          },
-          {
-            cells: [
-              "Maior chuva em um dia",
-              fmtExtremoCell(j30?.precip_max_dia ?? null, j30?.precip_max_dia_data ?? null, "mm", true),
-              fmtExtremoCell(j12?.precip_max_dia ?? null, j12?.precip_max_dia_data ?? null, "mm", true),
-              fmtExtremoCell(jAll?.precip_max_dia ?? null, jAll?.precip_max_dia_data ?? null, "mm", true),
-            ],
-          },
-        ]);
-      }
-    }
-
-    // Resumo mensal + O mês até agora + Dias sem chuva
-    if (resumoRes && resumoRes.ok) {
-      const resumo = (await resumoRes.json()) as CidadeResumoAPI;
-      if (resumo.data_fechada) metaParts.push(`Dados fechados até ${formatarDataISO(resumo.data_fechada)}`);
-
-      const mesKpiHost = document.getElementById("cidade-mes-seca-kpis");
-      const mesSub = document.getElementById("cidade-mes-sub");
-      const m = resumo.mes_ate_agora;
-      const seca = resumo.dias_sem_chuva;
-      const kpis: MetricComparisonItem[] = [];
-
-      if (m) {
-        if (mesSub) {
-          mesSub.textContent = m.mes_completo
-            ? `Mês completo: ${formatarDataISO(m.inicio)} a ${formatarDataISO(m.fim)} (${m.dias_com_dado} de ${m.dias_no_periodo} dias).`
-            : `De ${formatarDataISO(m.inicio)} a ${formatarDataISO(m.fim)} (${m.dias_com_dado} de ${m.dias_no_periodo} dias).`;
+      // Cabeçalho (macrorregião, altitude, dia fechado)
+      const metaParts: string[] = [];
+      if (listaRes && listaRes.ok) {
+        const raw = (await listaRes.json()) as CidadeMeta[] | { rows?: CidadeMeta[] };
+        const list = Array.isArray(raw) ? raw : (raw.rows ?? []);
+        const info = list.find((c) => c.city_name === cityName);
+        if (info) {
+          if (info.mesoregion) metaParts.push(info.mesoregion);
+          if (info.altitude_m !== null) metaParts.push(`Altitude: ${fmtInt(info.altitude_m)}\u00A0m`);
         }
-        const anosTxt = m.anos_comparados.length >= 3
-          ? `${m.anos_comparados[0]} a ${m.anos_comparados[m.anos_comparados.length - 1]}`
+      }
+
+      // Semana atual comparada ao típico
+      const semanaHost = document.getElementById("cidade-semana-kpis");
+      if (homeRes && homeRes.ok) {
+        const home = (await homeRes.json()) as HomeResumoLite;
+        const m = home.municipios.find((x) => x.nome === cityName);
+        const anosTxt = home.anos_comparados.length >= 3
+          ? `${home.anos_comparados[0]} a ${home.anos_comparados[home.anos_comparados.length - 1]}`
           : "";
-        kpis.push(
-          {
-            label: "Média das máximas no mês",
-            value: `${fmt1(m.temp_max_media)}\u00A0°C`,
-            delta: m.completo && m.temp_max_diferenca !== null ? `${fmtSigned(m.temp_max_diferenca)}\u00A0°C` : undefined,
-            deltaTone: (m.temp_max_diferenca ?? 0) > 0 ? "hot" : (m.temp_max_diferenca ?? 0) < 0 ? "cold" : "neutral",
-            subtext: !m.completo
-              ? "Mês com dados incompletos (sem comparação)"
-              : m.temp_max_tipico !== null && anosTxt
-                ? `Típico: ${fmt1(m.temp_max_tipico)}\u00A0°C (${anosTxt})`
+        if (m) {
+          const precipTip = m.precip_semana_tipica ?? null;
+          const precipPct = precipTip !== null && precipTip > 0 && m.precip_semana !== null
+            ? ((m.precip_semana - precipTip) / precipTip) * 100
+            : null;
+          renderMetricStrip(semanaHost, [
+            {
+              label: "Média das máximas da semana",
+              value: `${fmt1(m.temp_max_media)}\u00A0°C`,
+              delta: m.diferenca_temp_max !== null ? `${fmtSigned(m.diferenca_temp_max)}\u00A0°C` : undefined,
+              deltaTone: (m.diferenca_temp_max ?? 0) > 0 ? "hot" : (m.diferenca_temp_max ?? 0) < 0 ? "cold" : "neutral",
+              subtext: m.temp_max_tipica !== null && anosTxt
+                ? `Típico: ${fmt1(m.temp_max_tipica)}\u00A0°C (${anosTxt})`
                 : "Sem histórico para comparar",
-          },
-          {
-            label: "Chuva acumulada no mês",
-            value: `${fmt1(m.precip_acumulada)}\u00A0mm`,
-            delta: m.completo && m.precip_diferenca_pct !== null ? fmtPctDelta(m.precip_diferenca_pct) : undefined,
-            deltaTone: "rain",
-            subtext: !m.completo
-              ? "Mês com dados incompletos (sem comparação)"
-              : m.precip_tipico !== null && anosTxt
-                ? `Típico: ${fmt1(m.precip_tipico)}\u00A0mm (${anosTxt})`
+            },
+            {
+              label: "Maior temperatura da semana",
+              value: `${fmt1(m.temp_max_abs ?? m.temp_max_ultimo_dia)}\u00A0°C`,
+              subtext: m.temp_max_abs_data ? `Em ${formatarDataISO(m.temp_max_abs_data)}` : undefined,
+            },
+            {
+              label: "Menor temperatura da semana",
+              value: `${fmt1(m.temp_min_abs ?? null)}\u00A0°C`,
+              subtext: m.temp_min_abs_data ? `Em ${formatarDataISO(m.temp_min_abs_data)}` : undefined,
+            },
+            {
+              label: "Chuva acumulada na semana",
+              value: `${fmt1(m.precip_semana)}\u00A0mm`,
+              delta: precipPct !== null ? fmtPctDelta(precipPct) : undefined,
+              deltaTone: "rain",
+              subtext: precipTip !== null && anosTxt
+                ? `Típico: ${fmt1(precipTip)}\u00A0mm (${anosTxt})`
                 : "Sem histórico para comparar",
+            },
+          ]);
+        } else {
+          renderEmptyState(semanaHost, "Sem dados fechados na última semana para este município.");
+        }
+      } else {
+        renderErrorState(semanaHost, "Não foi possível carregar o resumo da semana.", () => void loadResumoAndMeses());
+      }
+
+      // Extremos (30d, 12m e histórico completo)
+      if (recRes && recRes.ok) {
+        const rec = (await recRes.json()) as CidadeRecordesAPI;
+        const colHist = document.getElementById("cidade-extremos-col-hist");
+        if (colHist && rec.data_inicial) {
+          colHist.textContent = `Desde ${formatarDataISO(rec.data_inicial)}`;
+        }
+        const subEl = document.getElementById("cidade-extremos-sub");
+        if (subEl && rec.todo_historico && rec.data_inicial) {
+          subEl.textContent =
+            `Extremos estimados em dias fechados. Série disponível desde ${formatarDataISO(rec.data_inicial)} (${fmt1(rec.todo_historico.cobertura_pct)}% de cobertura).`;
+        }
+        const extTbl = document.getElementById("tabela-cidade-extremos") as HTMLTableElement | null;
+        if (extTbl) {
+          const j30 = rec.ultimos_30_dias;
+          const j12 = rec.ultimos_12_meses;
+          const jAll = rec.todo_historico;
+          renderTable(extTbl, [
+            {
+              cells: [
+                "Maior temperatura",
+                fmtExtremoCell(j30?.temp_max ?? null, j30?.temp_max_data ?? null, "°C"),
+                fmtExtremoCell(j12?.temp_max ?? null, j12?.temp_max_data ?? null, "°C"),
+                fmtExtremoCell(jAll?.temp_max ?? null, jAll?.temp_max_data ?? null, "°C"),
+              ],
+            },
+            {
+              cells: [
+                "Menor temperatura",
+                fmtExtremoCell(j30?.temp_min ?? null, j30?.temp_min_data ?? null, "°C"),
+                fmtExtremoCell(j12?.temp_min ?? null, j12?.temp_min_data ?? null, "°C"),
+                fmtExtremoCell(jAll?.temp_min ?? null, jAll?.temp_min_data ?? null, "°C"),
+              ],
+            },
+            {
+              cells: [
+                "Maior chuva em um dia",
+                fmtExtremoCell(j30?.precip_max_dia ?? null, j30?.precip_max_dia_data ?? null, "mm", true),
+                fmtExtremoCell(j12?.precip_max_dia ?? null, j12?.precip_max_dia_data ?? null, "mm", true),
+                fmtExtremoCell(jAll?.precip_max_dia ?? null, jAll?.precip_max_dia_data ?? null, "mm", true),
+              ],
+            },
+          ]);
+        }
+      }
+
+      // Resumo mensal + O mês até agora + Dias sem chuva
+      if (resumoRes && resumoRes.ok) {
+        const resumo = (await resumoRes.json()) as CidadeResumoAPI;
+        if (resumo.data_fechada) metaParts.push(`Dados fechados até ${formatarDataISO(resumo.data_fechada)}`);
+
+        const mesKpiHost = document.getElementById("cidade-mes-seca-kpis");
+        const mesSub = document.getElementById("cidade-mes-sub");
+        const m = resumo.mes_ate_agora;
+        const seca = resumo.dias_sem_chuva;
+        const kpis: MetricComparisonItem[] = [];
+
+        if (m) {
+          if (mesSub) {
+            mesSub.textContent = m.mes_completo
+              ? `Mês completo: ${formatarDataISO(m.inicio)} a ${formatarDataISO(m.fim)} (${m.dias_com_dado} de ${m.dias_no_periodo} dias).`
+              : `De ${formatarDataISO(m.inicio)} a ${formatarDataISO(m.fim)} (${m.dias_com_dado} de ${m.dias_no_periodo} dias).`;
+          }
+          const anosTxt = m.anos_comparados.length >= 3
+            ? `${m.anos_comparados[0]} a ${m.anos_comparados[m.anos_comparados.length - 1]}`
+            : "";
+          kpis.push(
+            {
+              label: "Média das máximas no mês",
+              value: `${fmt1(m.temp_max_media)}\u00A0°C`,
+              delta: m.completo && m.temp_max_diferenca !== null ? `${fmtSigned(m.temp_max_diferenca)}\u00A0°C` : undefined,
+              deltaTone: (m.temp_max_diferenca ?? 0) > 0 ? "hot" : (m.temp_max_diferenca ?? 0) < 0 ? "cold" : "neutral",
+              subtext: !m.completo
+                ? "Mês com dados incompletos (sem comparação)"
+                : m.temp_max_tipico !== null && anosTxt
+                  ? `Típico: ${fmt1(m.temp_max_tipico)}\u00A0°C (${anosTxt})`
+                  : "Sem histórico para comparar",
+            },
+            {
+              label: "Chuva acumulada no mês",
+              value: `${fmt1(m.precip_acumulada)}\u00A0mm`,
+              delta: m.completo && m.precip_diferenca_pct !== null ? fmtPctDelta(m.precip_diferenca_pct) : undefined,
+              deltaTone: "rain",
+              subtext: !m.completo
+                ? "Mês com dados incompletos (sem comparação)"
+                : m.precip_tipico !== null && anosTxt
+                  ? `Típico: ${fmt1(m.precip_tipico)}\u00A0mm (${anosTxt})`
+                  : "Sem histórico para comparar",
+            },
+          );
+        }
+
+        kpis.push({
+          label: "Dias sem chuva (< 1 mm)",
+          value: seca.minimo
+            ? `ao menos ${fmtInt(seca.dias)}\u00A0dias`
+            : seca.dias === 1
+              ? "1\u00A0dia"
+              : `${fmtInt(seca.dias)}\u00A0dias`,
+          subtext: seca.minimo
+            ? "Lacuna na série interrompeu a contagem"
+            : seca.ultima_chuva_data
+              ? `Última chuva: ${formatarDataISO(seca.ultima_chuva_data)} (${fmt1(seca.ultima_chuva_mm)}\u00A0mm)`
+              : "Sem chuva ≥ 1 mm na série disponível",
+        });
+
+        renderMetricStrip(mesKpiHost, kpis);
+        renderMesesTab(resumo.meses);
+      } else {
+        const mesKpiHost = document.getElementById("cidade-mes-seca-kpis");
+        renderErrorState(mesKpiHost, "Não foi possível carregar o resumo mensal.", () => void loadResumoAndMeses());
+      }
+
+      const metaLine = document.getElementById("cidade-meta-linha");
+      if (metaLine) {
+        metaLine.textContent = metaParts.length > 0 ? metaParts.join(" · ") : "Município de Santa Catarina";
+      }
+
+      // Alertas extremos (30d)
+      const alertasTbl = document.getElementById("tabela-cidade-alertas") as HTMLTableElement | null;
+      const alertasVazio = document.getElementById("cidade-alertas-vazio");
+      if (alertasRes && alertasRes.ok && alertasTbl) {
+        const aData = (await alertasRes.json()) as { rows: AlertaRow[] };
+        const extremos = aData.rows.filter((r) => EXTREME_ALERT_TYPES.has(r.alert_type));
+        const ok = renderTable(
+          alertasTbl,
+          extremos.map((r) => ({
+            cells: [
+              formatarDataISO(r.date),
+              r.alert_type_pt,
+              { text: r.severity_pt, className: `sev-tag sev-tag--${r.severity}` },
+              fmt1(r.temp_max),
+              fmt1(r.precip),
+              fmt1(r.vento),
+              r.uv_index_max !== null ? fmtInt(r.uv_index_max) : "—",
+            ],
+          })),
+          {
+            onEmpty: () => renderEmptyState(alertasVazio, "Nenhum evento extremo nos últimos 30 dias."),
           },
         );
+        if (ok) clearState(alertasVazio);
       }
-
-      kpis.push({
-        label: "Dias sem chuva (< 1 mm)",
-        value: seca.minimo
-          ? `ao menos ${fmtInt(seca.dias)}\u00A0dias`
-          : seca.dias === 1
-            ? "1\u00A0dia"
-            : `${fmtInt(seca.dias)}\u00A0dias`,
-        subtext: seca.minimo
-          ? "Lacuna na série interrompeu a contagem"
-          : seca.ultima_chuva_data
-            ? `Última chuva: ${formatarDataISO(seca.ultima_chuva_data)} (${fmt1(seca.ultima_chuva_mm)}\u00A0mm)`
-            : "Sem chuva ≥ 1 mm na série disponível",
-      });
-
-      renderMetricStrip(mesKpiHost, kpis);
-      renderMesesTab(resumo.meses);
-    } else {
-      const mesKpiHost = document.getElementById("cidade-mes-seca-kpis");
-      renderErrorState(mesKpiHost, "Não foi possível carregar o resumo mensal.", () => void loadResumoAndMeses());
-    }
-
-    const metaLine = document.getElementById("cidade-meta-linha");
-    if (metaLine) {
-      metaLine.textContent = metaParts.length > 0 ? metaParts.join(" · ") : "Município de Santa Catarina";
-    }
-
-    // Alertas extremos (30d)
-    const alertasTbl = document.getElementById("tabela-cidade-alertas") as HTMLTableElement | null;
-    const alertasVazio = document.getElementById("cidade-alertas-vazio");
-    if (alertasRes && alertasRes.ok && alertasTbl) {
-      const aData = (await alertasRes.json()) as { rows: AlertaRow[] };
-      const extremos = aData.rows.filter((r) => EXTREME_ALERT_TYPES.has(r.alert_type));
-      const ok = renderTable(
-        alertasTbl,
-        extremos.map((r) => ({
-          cells: [
-            formatarDataISO(r.date),
-            r.alert_type_pt,
-            { text: r.severity_pt, className: `sev-tag sev-tag--${r.severity}` },
-            fmt1(r.temp_max),
-            fmt1(r.precip),
-            fmt1(r.vento),
-            r.uv_index_max !== null ? fmtInt(r.uv_index_max) : "—",
-          ],
-        })),
-        {
-          onEmpty: () => renderEmptyState(alertasVazio, "Nenhum evento extremo nos últimos 30 dias."),
-        },
-      );
-      if (ok) clearState(alertasVazio);
-    }
-    resumoLoaded = true;
+      resumoLoaded = true;
     } finally {
       detailMainEl?.removeAttribute("aria-busy");
     }
