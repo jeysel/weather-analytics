@@ -4,7 +4,7 @@
 import { attachChartA11y, clearChart, setChartOption } from "../charts";
 import { setPageMetaDate } from "../components/page-header";
 import { mountPeriodControl } from "../components/period-control";
-import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { clearState, renderEmptyState, renderErrorState } from "../components/states";
 import { downloadCSV, renderTable } from "../components/table";
 import { fmt1, formatarDataISO, formatarDiaMesISO, slugifyCity } from "../format";
 import { onThemeChange } from "../theme";
@@ -193,15 +193,17 @@ export function initComparativo(): void {
     }
   };
 
+  const mainEl = document.getElementById("cmp-main");
   const loadCidades = async () => {
     const cities = [...new Set(selectedCities())];
     if (cities.length < 2) {
       clearChart("chart-cmp-cidades");
       renderEmptyState(stateEl, "Escolha pelo menos dois municípios distintos para comparar.");
+      mainEl?.removeAttribute("aria-busy");
       return;
     }
     const signal = ctrl.nextSignal();
-    renderSkeleton(stateEl, 2, false);
+    mainEl?.setAttribute("aria-busy", "true");
     const qs = new URLSearchParams({ metric, days: String(days) });
     for (const c of cities) qs.append("cities", c);
 
@@ -219,6 +221,8 @@ export function initComparativo(): void {
     } catch (err) {
       if (isAbortError(err)) return;
       renderErrorState(stateEl, "Não foi possível carregar a comparação entre municípios.", () => void loadCidades());
+    } finally {
+      mainEl?.removeAttribute("aria-busy");
     }
   };
 
@@ -232,7 +236,7 @@ export function initComparativo(): void {
   });
 
   void (async () => {
-    renderSkeleton(stateEl, 2, false);
+    mainEl?.setAttribute("aria-busy", "true");
     const [metaRes, cidadesRes] = await Promise.all([
       fetch("/api/v1/ref/daily-meta"),
       fetch("/api/v1/ref/cidades"),

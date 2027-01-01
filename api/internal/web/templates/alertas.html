@@ -1,5 +1,5 @@
 {{ define "content" }}
-<div class="page-main">
+<div class="page-main" id="alertas-main" aria-busy="true">
   <section class="page-header">
     <p class="meta-line" id="alertas-caption">Carregando data do dia fechado...</p>
     <h1>Alertas</h1>
@@ -9,7 +9,7 @@
   <div class="filter-bar">
     <div class="filter-field">
       <label>Período</label>
-      <div id="alertas-periodo"></div>
+      <div id="alertas-periodo" class="period-group"></div>
     </div>
     <div class="filter-field">
       <label for="alertas-meso">Macrorregião</label>
@@ -52,7 +52,7 @@
         <button type="button" class="btn" id="alertas-next" hidden>Próxima</button>
       </div>
     </div>
-    <div class="table-wrap">
+    <div class="table-wrap alertas-table-wrap">
       <table class="data-table data-table--compact-mobile" id="tabela-alertas-recentes">
         <thead>
           <tr>

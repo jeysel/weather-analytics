@@ -3,7 +3,7 @@
 
 import { setPageMetaDate } from "../components/page-header";
 import { mountPeriodControl } from "../components/period-control";
-import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { clearState, renderEmptyState, renderErrorState } from "../components/states";
 import { renderTable } from "../components/table";
 import { fmt1, fmtInt, fmtSigned, formatarDataISO, slugifyCity } from "../format";
 import { EXTREME_ALERT_TYPES } from "../labels";
@@ -111,9 +111,10 @@ export function initAlertas(): void {
     }
   };
 
+  const mainEl = document.getElementById("alertas-main");
   const loadAll = async () => {
     const signal = reqCtrl.nextSignal();
-    renderSkeleton(stateEl, 2, false);
+    mainEl?.setAttribute("aria-busy", "true");
     const qs = new URLSearchParams({ days: String(days) });
     if (meso !== "Todas") qs.set("meso", meso);
     if (severity !== "") qs.set("severity", severity);
@@ -200,6 +201,8 @@ export function initAlertas(): void {
     } catch (err) {
       if (isAbortError(err)) return;
       renderErrorState(stateEl, "Não foi possível carregar os alertas.", () => void loadAll());
+    } finally {
+      mainEl?.removeAttribute("aria-busy");
     }
   };
 

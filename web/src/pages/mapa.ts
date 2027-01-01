@@ -4,7 +4,7 @@
 import { setPageMetaDate } from "../components/page-header";
 import { mountPeriodControl } from "../components/period-control";
 import { buildIntegerPieces, buildRoundedPieces, renderSCMap } from "../components/sc-map";
-import { clearState, renderEmptyState, renderErrorState, renderSkeleton } from "../components/states";
+import { clearState, renderEmptyState, renderErrorState } from "../components/states";
 import { downloadCSV, renderTable, type RowDef } from "../components/table";
 import { fmt1, fmtInt, formatarDataISO, slugifyCity } from "../format";
 import { HEAT_SCALE, RAIN_SCALE } from "../labels";
@@ -317,10 +317,11 @@ export function initMapa(): void {
     if (csvBtn) csvBtn.hidden = rows.length === 0;
   };
 
+  const mainEl = document.getElementById("mapa-main");
   const loadAll = async () => {
     syncControlsUI();
     const signal = reqCtrl.nextSignal();
-    renderSkeleton(stateEl, 2, false);
+    mainEl?.setAttribute("aria-busy", "true");
 
     try {
       const metaPromise = fetch("/api/v1/ref/daily-meta", { signal });
@@ -499,6 +500,8 @@ export function initMapa(): void {
     } catch (err) {
       if (isAbortError(err)) return;
       renderErrorState(stateEl, "Não foi possível carregar os dados do mapa.", () => void loadAll());
+    } finally {
+      mainEl?.removeAttribute("aria-busy");
     }
   };
 

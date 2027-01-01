@@ -17,6 +17,7 @@ html {
   font-size: 16px;
   line-height: 1.5;
   -webkit-text-size-adjust: 100%;
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -449,6 +450,11 @@ h3 {
   min-width: 180px;
 }
 
+.filter-field select {
+  width: 200px;
+  max-width: 100%;
+}
+
 .input--search {
   height: 48px;
   padding: 0 14px;
@@ -503,14 +509,20 @@ h3 {
 /* Controle de período (7 / 30 / 90 dias) */
 .period-group {
   display: inline-flex;
+  min-height: 44px;
   border: 1px solid var(--field-border);
   border-radius: var(--radius-control);
   overflow: hidden;
   background: var(--surface);
 }
 
+.period-group:empty {
+  min-width: 218px;
+}
+
 .period-btn {
   min-height: 44px;
+  min-width: 72px;
   padding: 0 14px;
   border: 0;
   border-right: 1px solid var(--line);
@@ -746,9 +758,14 @@ h3 {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 8px 20px;
+  min-height: 44px;
   padding: 4px 0 12px;
   border-bottom: 1px solid var(--line);
   font-size: 15px;
+}
+
+.alertas-table-wrap {
+  min-height: 420px;
 }
 
 .alert-count-item {
@@ -890,13 +907,15 @@ h3 {
   color: var(--text-secondary);
 }
 
-#home-mapa-legenda {
+#home-mapa-legenda,
+.chart-legend--map {
   min-height: 48px;
   align-content: flex-start;
 }
 
 @media (min-width: 768px) {
-  #home-mapa-legenda {
+  #home-mapa-legenda,
+  .chart-legend--map {
     min-height: 21px;
   }
 }

@@ -185,8 +185,9 @@ function initIndex(): void {
     });
   }
 
+  const mainEl = document.getElementById("cidades-main");
   const loadMap = async () => {
-    renderSkeleton(stateEl, 2, false);
+    mainEl?.setAttribute("aria-busy", "true");
     try {
       const res = await fetch("/api/v1/temperatura/mapa?days=7");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -209,6 +210,8 @@ function initIndex(): void {
       });
     } catch {
       renderErrorState(stateEl, "Não foi possível carregar o mapa interativo.", () => void loadMap());
+    } finally {
+      mainEl?.removeAttribute("aria-busy");
     }
   };
 
@@ -375,18 +378,19 @@ function initDetail(cityName: string): void {
     }
   };
 
+  const detailMainEl = document.getElementById("cidade-detalhe-main");
   const loadResumoAndMeses = async () => {
     const stateEl = document.getElementById("cidade-resumo-state");
-    renderSkeleton(stateEl, 3, false);
-
-    const [listaRes, homeRes, resumoRes, recRes, alertasRes] = await Promise.all([
-      fetch("/api/v1/cidades/lista").catch(() => null),
-      fetch("/api/v1/home/resumo").catch(() => null),
-      fetch(`/api/v1/cidades/resumo?city=${enc}`).catch(() => null),
-      fetch(`/api/v1/extremos/recordes?city=${enc}`).catch(() => null),
-      fetch(`/api/v1/cidades/alertas?city=${enc}&days=30`).catch(() => null),
-    ]);
-    clearState(stateEl);
+    detailMainEl?.setAttribute("aria-busy", "true");
+    try {
+      const [listaRes, homeRes, resumoRes, recRes, alertasRes] = await Promise.all([
+        fetch("/api/v1/cidades/lista").catch(() => null),
+        fetch("/api/v1/home/resumo").catch(() => null),
+        fetch(`/api/v1/cidades/resumo?city=${enc}`).catch(() => null),
+        fetch(`/api/v1/extremos/recordes?city=${enc}`).catch(() => null),
+        fetch(`/api/v1/cidades/alertas?city=${enc}&days=30`).catch(() => null),
+      ]);
+      clearState(stateEl);
 
     // Cabeçalho (macrorregião, altitude, dia fechado)
     const metaParts: string[] = [];
@@ -589,6 +593,9 @@ function initDetail(cityName: string): void {
       if (ok) clearState(alertasVazio);
     }
     resumoLoaded = true;
+    } finally {
+      detailMainEl?.removeAttribute("aria-busy");
+    }
   };
 
   const loadDiaTab = async () => {

@@ -373,3 +373,67 @@ func TestHomeSSRStabilityPlaceholders(t *testing.T) {
 		t.Errorf("esperados 3 .kpi-item iniciais em #home-kpis, obtido %d", got)
 	}
 }
+
+func TestOtherPagesSSRStabilityPlaceholders(t *testing.T) {
+	h := newTestRouter(t)
+
+	cases := []struct {
+		path  string
+		wants []string
+	}{
+		{
+			path: "/cidades/florianopolis",
+			wants: []string{
+				`id="cidade-detalhe-main" aria-busy="true"`,
+				`id="cidade-semana-kpis"`,
+				`Média das máximas da semana`,
+				`id="cidade-dia-periodo" class="period-group"`,
+				`id="cidade-hora-periodo" class="period-group"`,
+			},
+		},
+		{
+			path: "/comparativo",
+			wants: []string{
+				`id="cmp-main" aria-busy="true"`,
+				`id="cmp-cidades-periodo" class="period-group"`,
+			},
+		},
+		{
+			path: "/alertas",
+			wants: []string{
+				`id="alertas-main" aria-busy="true"`,
+				`id="alertas-periodo" class="period-group"`,
+				`class="table-wrap alertas-table-wrap"`,
+			},
+		},
+		{
+			path: "/mapa",
+			wants: []string{
+				`id="mapa-main" aria-busy="true"`,
+				`id="mapa-periodo" class="period-group"`,
+				`chart-legend--map`,
+			},
+		},
+		{
+			path: "/cidades",
+			wants: []string{
+				`id="cidades-main" aria-busy="true"`,
+				`chart-legend--map`,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s retornou %d", tc.path, rec.Code)
+		}
+		body := rec.Body.String()
+		for _, w := range tc.wants {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s SSR sem %q", tc.path, w)
+			}
+		}
+	}
+}

@@ -1,5 +1,5 @@
 {{ define "content" }}
-<div class="page-main">
+<div class="page-main" id="cmp-main" aria-busy="true">
   <section class="page-header">
     <p class="meta-line" id="cmp-caption">Carregando data do dia fechado...</p>
     <h1>Comparar</h1>
@@ -11,11 +11,15 @@
   <div class="filter-bar">
     <div class="filter-field">
       <label for="cmp-cidade-a">Município A</label>
-      <select class="select" id="cmp-cidade-a"></select>
+      <select class="select" id="cmp-cidade-a">
+        <option value="">Carregando...</option>
+      </select>
     </div>
     <div class="filter-field">
       <label for="cmp-cidade-b">Município B</label>
-      <select class="select" id="cmp-cidade-b"></select>
+      <select class="select" id="cmp-cidade-b">
+        <option value="">Carregando...</option>
+      </select>
     </div>
     <div class="filter-field">
       <label for="cmp-cidade-c">Município C (opcional)</label>
@@ -34,7 +38,7 @@
     </div>
     <div class="filter-field">
       <label>Período</label>
-      <div id="cmp-cidades-periodo"></div>
+      <div id="cmp-cidades-periodo" class="period-group"></div>
     </div>
   </div>
 

@@ -1,5 +1,5 @@
 {{ define "content" }}
-<div class="page-main">
+<div class="page-main" id="mapa-main" aria-busy="true">
   <section class="page-header">
     <p class="meta-line" id="mapa-caption">Carregando data do dia fechado...</p>
     <h1>Mapa de Santa Catarina</h1>
@@ -25,7 +25,7 @@
     </div>
     <div class="filter-field" id="mapa-periodo-wrap">
       <label>Período</label>
-      <div id="mapa-periodo"></div>
+      <div id="mapa-periodo" class="period-group"></div>
     </div>
     <div class="filter-field">
       <label for="mapa-meso">Macrorregião</label>
@@ -38,9 +38,9 @@
   <div id="mapa-state" hidden></div>
 
   <section class="section">
-    <p class="lead" id="mapa-extremo-frase" style="margin-bottom: 16px"></p>
+    <p class="lead" id="mapa-extremo-frase" style="margin-bottom: 16px">Carregando destaque do indicador selecionado em Santa Catarina.</p>
     <div id="mapa-canvas" class="chart-box chart-box--map"></div>
-    <div id="mapa-legenda" class="chart-legend"></div>
+    <div id="mapa-legenda" class="chart-legend chart-legend--map"></div>
   </section>
 
   <section class="section section--divided">
