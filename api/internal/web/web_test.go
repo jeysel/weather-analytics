@@ -417,8 +417,15 @@ func TestSEOEndpointsAndMetaTags(t *testing.T) {
 
 	recRob := httptest.NewRecorder()
 	h.ServeHTTP(recRob, httptest.NewRequest(http.MethodGet, "/robots.txt", nil))
-	if recRob.Code != http.StatusOK || !strings.Contains(recRob.Body.String(), "Sitemap: https://weather.jeysel.dev/sitemap.xml") {
-		t.Fatalf("robots.txt inválido: %d %s", recRob.Code, recRob.Body.String())
+	if recRob.Code != http.StatusOK {
+		t.Fatalf("robots.txt: esperado status 200, obtido %d", recRob.Code)
+	}
+	if ct := recRob.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Errorf("robots.txt: esperado Content-Type text/plain, obtido %q", ct)
+	}
+	wantRobots := "User-agent: *\nAllow: /\nSitemap: https://weather.jeysel.dev/sitemap.xml\n"
+	if got := recRob.Body.String(); got != wantRobots {
+		t.Errorf("robots.txt: esperado %q, obtido %q", wantRobots, got)
 	}
 }
 
