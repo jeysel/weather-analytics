@@ -337,7 +337,12 @@ export function initHome(): void {
     renderMetricStrip(document.getElementById("home-kpis"), kpis);
 
     // Série 30 dias com faixa histórica
-    setText("home-serie-titulo", d.subtitulo_serie.replace("Máxima média", "Média das máximas"));
+    setText(
+      "home-serie-titulo",
+      d.subtitulo_serie
+        .replace("Máxima média diária", "Média das máximas diárias")
+        .replace("Máxima média", "Média das máximas"),
+    );
     renderHistoryBand("home-serie-chart", d.serie, anosTxt);
     const serieLeg = document.getElementById("home-serie-legenda");
     if (serieLeg !== null) {
