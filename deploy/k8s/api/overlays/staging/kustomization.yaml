@@ -11,4 +11,4 @@ resources:
 images:
 - name: ghcr.io/jeysel/weather-analytics/api
   newName: ghcr.io/jeysel/weather-analytics/api
-  newTag: 7774dae
+  newTag: 4a7143b
