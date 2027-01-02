@@ -19,6 +19,6 @@ replicas:
 images:
   - name: ghcr.io/jeysel/weather-analytics/api
     newName: ghcr.io/jeysel/weather-analytics/api
-    # Promovido em 2027-01-01 — ee91535 (teste de placeholders KPI, Cache-Control/ETag em favicon.svg e og-image.png, actions/setup-node@v7, spec 052).
-    # Versão anterior em produção (rollback): ghcr.io/jeysel/weather-analytics/api:1b1c9f2.
-    newTag: "ee91535"
+    # Promovido em 2027-01-02 — 4a7143b (corrige concordância de "Média das máximas diárias" na home).
+    # Versão anterior em produção (rollback): ghcr.io/jeysel/weather-analytics/api:ee91535.
+    newTag: "4a7143b"
